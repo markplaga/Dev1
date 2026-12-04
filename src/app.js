@@ -1,6 +1,6 @@
 (() => {
 'use strict';
-const VERSION = '2.6.0', KEY = 'animation-studio.v1', D2R = Math.PI / 180;
+const VERSION = '2.7.0', KEY = 'animation-studio.v1', D2R = Math.PI / 180;
 const $ = id => document.getElementById(id);
 const el = (tag, props, ...kids) => { const e = document.createElement(tag); for (const k in props || {}) { const v = props[k]; if (v === null || v === undefined || v === false) continue; if (k === 'class') e.className = v; else if (k === 'text') e.textContent = v; else if (k.slice(0, 2) === 'on') e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? '' : v); } kids.flat().forEach(c => { if (c !== null && c !== undefined && c !== false) e.append(c); }); return e; };
 const FORMATS = { '16:9': 16 / 9, 'iPhone': 9 / 19.5, 'iPad': 4 / 3, 'Square': 1 };
@@ -216,7 +216,8 @@ function drawRig() {
   drawChar(ctx, rig, restSol(rig), xf); lastXf = xf;
   const P = p => scr(xf, p);
   for (const p of rig.zorder) { const sel = p.id === S.sel; ctx.beginPath(); AS.path(ctx, p.outline.map(P), false, true); ctx.lineWidth = (sel ? 2.5 : 1.2) * dpr; ctx.strokeStyle = sel ? '#e2a100' : 'rgba(20,30,50,.55)'; ctx.setLineDash(sel ? [] : [5 * dpr, 4 * dpr]); ctx.stroke(); ctx.setLineDash([]); }
-  for (const p of rig.pieces) { const c = P(p.pivot), sel = p.id === S.sel, r = (S.rigTool === 'joint' ? (sel ? 12 : 9) : (sel ? 8 : 6)) * dpr; ctx.beginPath(); ctx.arc(c[0], c[1], r, 0, 6.2832); ctx.fillStyle = sel ? '#0f7f78' : '#ffffff'; ctx.fill(); ctx.lineWidth = 2 * dpr; ctx.strokeStyle = '#0f7f78'; ctx.stroke(); ctx.beginPath(); ctx.moveTo(c[0] - r, c[1]); ctx.lineTo(c[0] + r, c[1]); ctx.moveTo(c[0], c[1] - r); ctx.lineTo(c[0], c[1] + r); ctx.strokeStyle = sel ? '#ffffff' : '#0f7f78'; ctx.lineWidth = 1.5 * dpr; ctx.stroke(); }
+  const tgt = S.rigTool === 'target'; if (tgt || S.rigTool === 'joint') for (const p of rig.pieces) { if (!p.parent) continue; const t = P(AS.targetOf(rig, p)), c = P(p.pivot), sel = p.id === S.sel, r = (tgt ? (sel ? 14 : 11) : 6) * dpr; if (Math.hypot(t[0] - c[0], t[1] - c[1]) > 3 * dpr) { ctx.beginPath(); ctx.moveTo(c[0], c[1]); ctx.lineTo(t[0], t[1]); ctx.setLineDash([4 * dpr, 4 * dpr]); ctx.strokeStyle = '#a86400'; ctx.lineWidth = 1.5 * dpr; ctx.stroke(); ctx.setLineDash([]); } ctx.beginPath(); ctx.moveTo(t[0], t[1] - r); ctx.lineTo(t[0] + r, t[1]); ctx.lineTo(t[0], t[1] + r); ctx.lineTo(t[0] - r, t[1]); ctx.closePath(); ctx.fillStyle = sel ? '#e2a100' : 'rgba(255,255,255,.9)'; ctx.fill(); ctx.strokeStyle = '#a86400'; ctx.lineWidth = 2 * dpr; ctx.stroke(); }
+  for (const p of rig.pieces) { const c = P(p.pivot), sel = p.id === S.sel, r = (S.rigTool === 'joint' ? (sel ? 12 : 9) : S.rigTool === 'target' ? 4 : (sel ? 8 : 6)) * dpr; ctx.beginPath(); ctx.arc(c[0], c[1], r, 0, 6.2832); ctx.fillStyle = sel ? '#0f7f78' : '#ffffff'; ctx.fill(); ctx.lineWidth = 2 * dpr; ctx.strokeStyle = '#0f7f78'; ctx.stroke(); ctx.beginPath(); ctx.moveTo(c[0] - r, c[1]); ctx.lineTo(c[0] + r, c[1]); ctx.moveTo(c[0], c[1] - r); ctx.lineTo(c[0], c[1] + r); ctx.strokeStyle = sel ? '#ffffff' : '#0f7f78'; ctx.lineWidth = 1.5 * dpr; ctx.stroke(); }
   const s = rig.byId[S.sel];
   if (drag && drag.targets) { for (const t of drag.targets) { const c = P(t), hit = drag.snap === t; ctx.beginPath(); ctx.arc(c[0], c[1], (hit ? 9 : 5) * dpr, 0, 6.2832); ctx.fillStyle = hit ? '#1f8a4c' : 'rgba(255,255,255,.85)'; ctx.fill(); ctx.strokeStyle = hit ? '#ffffff' : '#a86400'; ctx.lineWidth = 1.5 * dpr; ctx.stroke(); } }
   if (s && S.rigTool === 'outline') { const o = s.outline.map(P); ctx.font = `700 ${13 * dpr}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -324,10 +325,10 @@ async function importPicture(file) {
   finally { S.busy = false; store(); render(); }
 }
 /* ---------- rig changes: undo, moving pieces, edits from a description ---------- */
-function pushUndo() { const c = cur(); (c._undo = c._undo || []).push(c.rig.pieces.map(p => ({ ref: p, parent: p.parent, role: p.role, side: p.side, layer: p.layer, z: p.z, range: p.range.slice(), pivot: p.pivot.slice(), outline: p.outline.map(q => q.slice()), shapes: clone(p.shapes || []), tx: p.tx, ty: p.ty, clip: p.clip, manual: p.manual, notes: p.notes }))); if (c._undo.length > 20) c._undo.shift(); }
+function pushUndo() { const c = cur(); (c._undo = c._undo || []).push(c.rig.pieces.map(p => ({ ref: p, parent: p.parent, role: p.role, side: p.side, layer: p.layer, z: p.z, range: p.range.slice(), pivot: p.pivot.slice(), outline: p.outline.map(q => q.slice()), shapes: clone(p.shapes || []), tx: p.tx, ty: p.ty, clip: p.clip, manual: p.manual, notes: p.notes, target: p.target ? p.target.slice() : undefined, jointSet: p.jointSet }))); if (c._undo.length > 20) c._undo.shift(); }
 function undoRig() {
   const c = cur(), snap = c._undo && c._undo.pop(); if (!snap) return; const rig = c.rig;
-  rig.pieces = snap.map(s => { const p = s.ref; Object.assign(p, { parent: s.parent, role: s.role, side: s.side, layer: s.layer, z: s.z, range: s.range, pivot: s.pivot, outline: s.outline, shapes: s.shapes, tx: s.tx, ty: s.ty, clip: s.clip, manual: s.manual, notes: s.notes }); if (p.sprite && typeof s.tx === 'number') { p.sprite.x = s.tx; p.sprite.y = s.ty; } return p; });
+  rig.pieces = snap.map(s => { const p = s.ref; Object.assign(p, { parent: s.parent, role: s.role, side: s.side, layer: s.layer, z: s.z, range: s.range, pivot: s.pivot, outline: s.outline, shapes: s.shapes, tx: s.tx, ty: s.ty, clip: s.clip, manual: s.manual, notes: s.notes, target: s.target, jointSet: s.jointSet }); if (p.sprite && typeof s.tx === 'number') { p.sprite.x = s.tx; p.sprite.y = s.ty; } return p; });
   AS.prepRig(rig); buildSprites(rig); if (!rig.byId[S.sel]) S.sel = null; recheck(); S.dirty = true; store(); render();
 }
 /* A whole-picture rig cuts every piece from one image in place. To move pieces, give each its own cut-out. */
@@ -706,9 +707,9 @@ function panelRig() {
   const mv = S.rigTool === 'move', tool = (k, label) => btn(label, () => { S.rigTool = k; S.selPt = -1; S.dirty = true; render(); }, { 'aria-pressed': String(S.rigTool === k) });
   const ask1 = el('input', { type: 'text', id: 'rigSay', placeholder: 'The arms are too far from the body. Pull everything together.', 'aria-label': 'Tell Claude what to change in this rig', onkeydown: e => { if (e.key === 'Enter') editRig(ask1.value); } });
   return [el('div', { class: 'row' }, el('h2', { text: 'Rig', style: 'margin:8px 8px 8px 0' }), sel, roleSel, layerSel, btn('Done', () => setTab('direct'), { class: 'primary' })),
-    el('div', { class: 'row' }, tool('outline', 'Edit outlines'), tool('move', 'Move pieces'), tool('joint', 'Move joints'), btn('Pull pieces together', pullTogether), btn('Undo', undoRig, { disabled: !(cur()._undo && cur()._undo.length) }),
-      mv ? btn('Delete piece', deletePiece, { disabled: !s || s === rig.root }) : S.rigTool === 'joint' ? null : btn('Delete point', deletePoint, { disabled: !(s && S.selPt >= 0 && s.outline.length > 3) })),
-    el('p', { class: 'mute', text: S.rigTool === 'joint' ? 'Drag a round joint marker to the spot the piece should turn around. The piece itself stays put. Dots mark the ends of the piece and of the piece it hangs from; drop near one to snap.' : mv ? 'Drag a piece to move it with everything attached to it. Dots show joint points; drop near one and the piece snaps there and its joint is set. Drag empty space to pan.' : 'Squares move the outline, + adds a point, the round target is the pivot. Drag empty space to pan; pinch, wheel or +/− to zoom from 20% to 1200%.' }),
+    el('div', { class: 'row' }, tool('outline', 'Edit outlines'), tool('move', 'Move pieces'), tool('joint', 'Move joints'), tool('target', 'Move targets'), btn('Pull pieces together', pullTogether), btn('Undo', undoRig, { disabled: !(cur()._undo && cur()._undo.length) }),
+      mv ? btn('Delete piece', deletePiece, { disabled: !s || s === rig.root }) : (S.rigTool === 'joint' || S.rigTool === 'target') ? btn(s && s.parent ? `Snap ${s.id} to its target` : 'Snap to its target', () => { const q = rig.byId[S.sel]; if (!q || !q.parent) return; convertToSheet(rig); pushUndo(); AS.attachPiece(rig, rig.byId[S.sel]); rigChanged(`${q.id} moved onto its target, with everything attached to it.`); }, { disabled: !s || !s.parent }) : btn('Delete point', deletePoint, { disabled: !(s && S.selPt >= 0 && s.outline.length > 3) })),
+    el('p', { class: 'mute', text: S.rigTool === 'target' ? 'Each diamond is a target: the spot on the parent piece that a piece snaps to. Drag a diamond to where the piece should join. Then press Snap, drag the piece near its diamond in Move pieces, or use Pull pieces together.' : S.rigTool === 'joint' ? 'Drag a round joint marker to the spot on the piece it should turn around. The piece itself stays put. Dots mark the ends of the piece and of the piece it hangs from; drop near one to snap. The small diamonds show where each piece will snap to.' : mv ? 'Drag a piece to move it with everything attached to it. Dots show joint points; drop near one and the piece snaps there and its joint is set. Drag empty space to pan.' : 'Squares move the outline, + adds a point, the round target is the pivot. Drag empty space to pan; pinch, wheel or +/− to zoom from 20% to 1200%.' }),
     el('div', { class: 'row' }, el('div', { class: 'grow' }, ask1), btn('Change rig', () => editRig(ask1.value), { class: 'ai', disabled: S.busy })),
     el('div', { class: 'row' }, btn('Validate', () => { S.rigNotes = AS.validateRig(rig); buildSprites(rig); recheck(); S.dirty = true; store(); render(); }), btn('Check cuts', async () => { if (S.busy) return; S.busy = true; render(); try { toast(await selfCheck()); } catch (e) { toast(explain(e)); } S.busy = false; store(); render(); }, { class: 'ai', disabled: S.busy }), s && s.clip && !rig.img ? btn('Remove cut on ' + s.id, () => { s.clip = false; if (!rig.sheet) s.outline = null; s.manual = false; AS.prepRig(rig); S.dirty = true; store(); render(); }) : null),
     (S.rigNotes || []).map(n => el('div', { class: 'note ' + n.lvl, text: n.msg })),
@@ -750,6 +751,12 @@ function zoom(f, at) { const z0 = S.view.z, z = AS.clamp(z0 * f, 0.2, 12), c = a
 function deletePoint() { const s = curRig().byId[S.sel]; if (!s || S.selPt < 0 || s.outline.length <= 3) return; s.outline.splice(S.selPt, 1); S.selPt = -1; s.manual = true; if (!curRig().img) s.clip = true; AS.prepRig(curRig()); buildSprites(curRig()); S.dirty = true; store(); render(); }
 function down(p) {
   const rig = curRig(), R = 20 * dpr;
+  if (S.tab === 'rig' && S.rigTool === 'target') {
+    const P = q => scr(lastXf, q); let bt = null, td = 40 * dpr; for (const q of rig.pieces) { if (!q.parent) continue; const c = P(AS.targetOf(rig, q)), d = Math.hypot(c[0] - p[0], c[1] - p[1]) * (q.id === S.sel ? 0.6 : 1); if (d < td) { td = d; bt = q; } }
+    if (bt) { S.sel = bt.id; S.selPt = -1; pushUndo(); bt.target = AS.targetOf(rig, bt).slice(); drag = { k: 'target', q: bt, undo: true }; render(); return; }
+    const g = [(p[0] - lastXf.X) / lastXf.sx, (p[1] - lastXf.Y) / lastXf.sy], hit = rig.zorder.slice().reverse().find(q => inPoly(g, q.outline)); if (hit && hit.id !== S.sel) { S.sel = hit.id; S.selPt = -1; render(); }
+    drag = { k: 'pan', p, v: Object.assign({}, S.view) }; return;
+  }
   if (S.tab === 'rig' && S.rigTool === 'joint') {
     const P = q => scr(lastXf, q); let best = null, bd = 34 * dpr;
     for (const q of rig.pieces) { const c = P(q.pivot), d = Math.hypot(c[0] - p[0], c[1] - p[1]) * (q.id === S.sel ? 0.6 : 1); if (d < bd) { bd = d; best = q; } }
@@ -787,7 +794,8 @@ function down(p) {
 function move(p) {
   if (!drag) return; const rig = curRig(), s = rig.byId[S.sel];
   if (drag.k === 'pt' && s) { s.outline[drag.i] = grid(p); markEdit(s); }
-  else if (drag.k === 'pivot' && s) { const g = grid(p); let best = null, bd = 16 * dpr / lastXf.sx; for (const t of drag.targets || []) { const d = Math.hypot(t[0] - g[0], t[1] - g[1]); if (d < bd) { bd = d; best = t; } } drag.snap = best; s.pivot = best ? best.slice() : g; s.manual = true; drag.edited = true; }
+  else if (drag.k === 'pivot' && s) { const g = grid(p); let best = null, bd = 16 * dpr / lastXf.sx; for (const t of drag.targets || []) { const d = Math.hypot(t[0] - g[0], t[1] - g[1]); if (d < bd) { bd = d; best = t; } } drag.snap = best; const was = s.pivot, np = best ? best.slice() : g; if (S.rigTool === 'joint') { if (s.target && Math.hypot(s.target[0] - was[0], s.target[1] - was[1]) < 2) s.target = np.slice(); s.jointSet = true; } s.pivot = np; s.manual = true; drag.edited = true; }
+  else if (drag.k === 'target') { drag.q.target = [(p[0] - lastXf.X) / lastXf.sx, (p[1] - lastXf.Y) / lastXf.sy].map(Math.round); drag.edited = true; }
   else if (drag.k === 'piece') {
     let dx = (p[0] - lastXf.X) / lastXf.sx - drag.g0[0], dy = (p[1] - lastXf.Y) / lastXf.sy - drag.g0[1]; const ax = drag.anchor[0] + dx, ay = drag.anchor[1] + dy, lim = 22 * dpr / lastXf.sx; let best = null, bd = lim;
     for (const t of drag.targets) { const d = Math.hypot(t[0] - ax, t[1] - ay); if (d < bd) { bd = d; best = t; } }
@@ -800,10 +808,11 @@ function move(p) {
   else if (drag.k === 'pose') { let d = (Math.atan2(p[1] - drag.pv[1], p[0] - drag.pv[0]) - drag.a0) / D2R; d = ((d + 540) % 360) - 180; cur().pose[drag.q.id] = AS.clamp(drag.v0 + d * drag.flip, drag.q.range[0], drag.q.range[1]); }
   S.dirty = true;
 }
-function up() { if (!drag) return; const d = drag; drag = null; if (d.k === 'pivot') { if (!d.edited) cur()._undo.pop(); else if (S.rigTool === 'joint') S.rigNotes = [{ lvl: 'ok', msg: `${S.sel} now turns around its new joint point` + (d.snap ? ', snapped to an end.' : '.') }]; }
-  if (d.k === 'piece') { if (d.snap) d.q.pivot = d.snap.slice(); if (!d.edited) cur()._undo.pop(); else S.rigNotes = [{ lvl: d.snap ? 'ok' : 'fix', msg: d.snap ? `${d.q.id} snapped onto a joint point, and its joint was set there.` : `${d.q.id} moved. Drag it near a dot to snap its joint.` }]; }
+function up() { if (!drag) return; const d = drag; drag = null; if (d.k === 'target') { if (!d.edited) cur()._undo.pop(); else S.rigNotes = [{ lvl: 'ok', msg: `${d.q.id} will now snap to the diamond. Press Snap to its target, drag the piece near it, or use Pull pieces together.` }]; }
+  if (d.k === 'pivot') { if (!d.edited) cur()._undo.pop(); else if (S.rigTool === 'joint') S.rigNotes = [{ lvl: 'ok', msg: `${S.sel} now turns around its new joint point` + (d.snap ? ', snapped to an end.' : '.') }]; }
+  if (d.k === 'piece') { if (d.snap) { d.q.pivot = d.snap.slice(); d.q.target = d.snap.slice(); } if (!d.edited) cur()._undo.pop(); else S.rigNotes = [{ lvl: d.snap ? 'ok' : 'fix', msg: d.snap ? `${d.q.id} snapped onto a joint point, and its joint was set there.` : `${d.q.id} moved. Drag it near a dot to snap its joint.` }]; }
   if (d.edited) { const rig = curRig(); AS.prepRig(rig); buildSprites(rig); recheck(); store(); S.dirty = true; } if (d.k === 'pose') { store(); if (S.tab === 'pose') render(); } if (d.k === 'tlstart') store();
-  if (d.k === 'tlx') { store(); if (d.moved) toast(`"${d.it.title}" now starts ${Math.round(d.it.x * 100)}% across.`); render(); } if (d.k === 'piece' || (d.k === 'pivot' && d.edited)) render(); }
+  if (d.k === 'tlx') { store(); if (d.moved) toast(`"${d.it.title}" now starts ${Math.round(d.it.x * 100)}% across.`); render(); } if (d.k === 'piece' || ((d.k === 'pivot' || d.k === 'target') && d.edited)) render(); }
 cv.addEventListener('pointerdown', e => { e.preventDefault(); try { cv.setPointerCapture(e.pointerId); } catch (x) { } pts.set(e.pointerId, pos(e)); if (pts.size === 2 && S.tab === 'rig') { up(); const [a, b] = [...pts.values()]; pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]) }; return; } if (pts.size === 1) down(pos(e)); });
 cv.addEventListener('pointermove', e => { if (!pts.has(e.pointerId)) return; pts.set(e.pointerId, pos(e)); if (pinch && pts.size === 2) { const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (pinch.d > 0) zoom(d / pinch.d, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]); pinch.d = d; return; } move(pos(e)); });
 const end = e => { pts.delete(e.pointerId); if (pts.size < 2) pinch = null; if (!pts.size) up(); };

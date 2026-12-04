@@ -68,3 +68,12 @@ console.log(fail ? fail + ' FAILED' : 'ALL PASS');
   ok(rig.byId.arm_l_lo.pivot[0] === x0 + 10 && rig.byId.head.layer === 2 && rig.byId.leg_l_lo.range[0] === -90 && !rig.byId.arm_r_lo && rig.root.id === 'body', 'ops ' + notes.join(' '));
   ok(AS.snapTargets(rig, rig.byId.arm_l_up).length > 10 && AS.rigEditPrompt(rig, 'closer').includes('assemble'), 'targets/prompt');
   console.log(fail ? fail + ' FAILED' : 'ALL PASS (move/assemble)'); }
+{ // hand-set targets and joints
+  const rig = AS.buildCharacter(AS.CAST[3]); AS.validateRig(rig); const arm = rig.byId.arm_l_up, lo = rig.byId.arm_l_lo;
+  ok(AS.targetOf(rig, arm) === arm.pivot, 'attached piece: target is its joint');
+  AS.movePiece(rig, arm, -150, -40); AS.prepRig(rig); const auto = AS.targetOf(rig, arm); ok(auto !== arm.pivot, 'detached piece gets a worked-out target');
+  arm.target = [420, 430]; arm.jointSet = true; const pv = arm.pivot.slice(), lo0 = lo.pivot.slice(); AS.attachPiece(rig, arm); AS.prepRig(rig);
+  ok(arm.pivot[0] === 420 && arm.pivot[1] === 430 && Math.abs((lo.pivot[0] - lo0[0]) - (420 - pv[0])) < 1e-6, 'attach lands the joint on the hand-set target and carries children');
+  const t0 = lo.target; AS.attachPiece(rig, lo); const lt = lo.target.slice(); AS.movePiece(rig, arm, 30, 10); ok(Math.abs(lo.target[0] - lt[0] - 30) < 1e-6 && arm.target[0] === 420, 'child targets travel with the parent; own target stays');
+  ok(AS.snapTargets(rig, lo)[0][0] === lo.target[0], 'own target is offered first'); AS.applyRigOps(rig, [{ op: 'target', id: 'head', x: 500, y: 300 }, { op: 'attach', id: 'head' }]); ok(rig.byId.head.pivot[1] === 300, 'target op');
+  ok(JSON.stringify(AS.rawRig(rig)).includes('"target"'), 'saved'); console.log(fail ? fail + ' FAILED' : 'ALL PASS (targets)'); }
