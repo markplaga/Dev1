@@ -1,6 +1,6 @@
 (() => {
 'use strict';
-const VERSION = '2.4.1', KEY = 'animation-studio.v1', D2R = Math.PI / 180;
+const VERSION = '2.4.2', KEY = 'animation-studio.v1', D2R = Math.PI / 180;
 const $ = id => document.getElementById(id);
 const el = (tag, props, ...kids) => { const e = document.createElement(tag); for (const k in props || {}) { const v = props[k]; if (v === null || v === undefined || v === false) continue; if (k === 'class') e.className = v; else if (k === 'text') e.textContent = v; else if (k.slice(0, 2) === 'on') e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? '' : v); } kids.flat().forEach(c => { if (c !== null && c !== undefined && c !== false) e.append(c); }); return e; };
 const FORMATS = { '16:9': 16 / 9, 'iPhone': 9 / 19.5, 'iPad': 4 / 3, 'Square': 1 };
@@ -395,7 +395,8 @@ function spicyExplain(e) {
 }
 async function spicyPaint(prompt, token) {
   const auth = token ? { Authorization: 'Bearer ' + token } : {}, call = async (url, opt) => { let r; try { r = await fetch(url, opt); } catch (e) { throw { code: 'blocked', message: '' }; } if (!r.ok) { let t = ''; try { t = (await r.text()).slice(0, 200); } catch (e) { } throw { code: 'http_' + r.status, message: t }; } return r; };
-  const body = { prompt, width: 1024, height: 1024, seed: -1, steps: 8, cfg: 1, sampler_name: 'Euler', enable_lora: false, lora_name: 'krea2_darkbrush.safetensors', lora_strength: 0.8, trigger_word: '', prompt_enhance: false, thinking: false, max_tokens: 512 };
+  /* parts sheets always go to Spicy as a 9:16 portrait */
+  const body = { prompt, width: 720, height: 1280, seed: -1, steps: 8, cfg: 1, sampler_name: 'Euler', enable_lora: false, lora_name: 'krea2_darkbrush.safetensors', lora_strength: 0.8, trigger_word: '', prompt_enhance: false, thinking: false, max_tokens: 512 };
   const start = await (await call(`${SPICY.base}/gradio_api/call/v2/${SPICY.endpoint}`, { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, auth), body: JSON.stringify(body) })).json();
   if (!start || !start.event_id) throw { code: 'no_event', message: 'Spicy did not return a job id.' };
   const stream = await (await call(`${SPICY.base}/gradio_api/call/${SPICY.endpoint}/${start.event_id}`, { headers: auth })).text();
@@ -406,8 +407,8 @@ async function spicyPaint(prompt, token) {
   return await (await call(url, /^data:/.test(url) ? {} : { headers: auth })).blob();
 }
 async function paintWithSpicy() {
-  if (S.busy) return; const sh = S.sheet; sh.keyed = true; sh.prompt = AS.sheetPrompt(sh.desc, sh.type, sh.tail, sh.style, true);
-  S.busy = true; S.stepsFor = 'sheet'; S.steps = [{ t: 'Spicy is painting the parts sheet (this can take a minute)', state: 'on' }]; render();
+  if (S.busy) return; const sh = S.sheet; sh.keyed = true; sh.prompt = AS.sheetPrompt(sh.desc, sh.type, sh.tail, sh.style, true, true);
+  S.busy = true; S.stepsFor = 'sheet'; S.steps = [{ t: 'Spicy is painting the parts sheet at 9:16 (this can take a minute)', state: 'on' }]; render();
   let blob = null;
   try { blob = await spicyPaint(sh.prompt, hfToken()); if (!blob || !blob.size) throw { code: 'no_image', message: '' }; if (sh.shot) URL.revokeObjectURL(sh.shot); sh.shot = URL.createObjectURL(blob); }
   catch (e) { S.steps[0].state = 'bad'; S.steps[0].extra = spicyExplain(e && e.code ? e : { code: 'error', message: (e && e.message) || String(e) }); S.busy = false; render(); return; }
@@ -529,7 +530,7 @@ function panelSheet() {
     el('p', { class: 'mute', text: T.parts }),
     el('label', { class: 'check' }, el('input', { type: 'checkbox', id: 'sheetTail', checked: sh.tail, onchange: e => { sh.tail = e.target.checked; sh.prompt = ''; render(); } }), ' This character has a tail (one more piece)'),
     el('label', { class: 'check' }, el('input', { type: 'checkbox', id: 'sheetKey', checked: sh.keyed, onchange: e => { sh.keyed = e.target.checked; sh.prompt = ''; render(); } }), ' Flat green background, for models that cannot paint transparency'),
-    el('div', { class: 'row' }, btn('Paint with Spicy and rig it', paintWithSpicy, { class: 'primary', disabled: S.busy }), el('span', { class: 'mute', text: 'Calls your Spicy-krea2 Space directly. It paints on flat green, and the app removes the green.' })),
+    el('div', { class: 'row' }, btn('Paint with Spicy and rig it', paintWithSpicy, { class: 'primary', disabled: S.busy }), el('span', { class: 'mute', text: 'Calls your Spicy-krea2 Space directly, always at 9:16. It paints on flat green, and the app removes the green.' })),
     el('label', { for: 'hfTok', text: 'Hugging Face token (optional; kept only in this browser, never in saved files)' }), el('input', { type: 'password', id: 'hfTok', autocomplete: 'off', value: hfToken(), placeholder: 'hf_\u2026', onchange: e => hfToken(e.target.value.trim()) }),
     sh.shot ? el('img', { src: sh.shot, alt: 'The parts sheet Spicy painted', style: 'max-width:220px;width:100%;border:1px solid var(--line);border-radius:8px;display:block;margin:8px 0' }) : null,
     el('div', { class: 'row' }, btn('Write the prompt only', () => { sh.prompt = AS.sheetPrompt(sh.desc, sh.type, sh.tail, sh.style, sh.keyed); render(); }), sh.prompt ? btn('Copy prompt', () => copy(sh.prompt)) : null),

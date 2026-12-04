@@ -674,7 +674,7 @@ const STYLES = [
   ['paper', 'Paper cut-out', 'a layered paper cut-out collage style with visible paper texture'],
   ['flat', 'Flat cartoon', 'a flat vector cartoon style with simple shapes and solid colours']
 ];
-function sheetPrompt(desc, type, tail, style, keyed) {
+function sheetPrompt(desc, type, tail, style, keyed, portrait) {
   const look = (STYLES.find(x => x[0] === style) || STYLES[STYLES.length - 1])[2];
   const T = SHEET[type], n = T.n + (tail ? 1 : 0), d = String(desc || '').trim().replace(/\.+$/, '') || 'a friendly cartoon character', who = d.replace(/\s+/g, ' ').replace(/[.!?;:]+ /g, ', ');
   /* every paired piece is named on its own as left or right; nothing is asked for as "two of" something */
@@ -683,7 +683,7 @@ function sheetPrompt(desc, type, tail, style, keyed) {
   const centre = type === 'simple' ? ['head with its neck attached', 'torso'] : ['head', 'neck', 'torso'], al = arm('left'), ar = arm('right'), ll = leg('left'), lr = leg('right');
   const pairs = []; al.forEach((p, i) => pairs.push(p, ar[i])); ll.forEach((p, i) => pairs.push(p, lr[i]));
   const list = centre.concat(pairs, tail ? ['tail'] : []).map(p => 'a ' + p).join(', '), col = a => a.map(p => 'the ' + p).join(', then ');
-  return `A character parts sheet for 2D cut-out puppet animation of ${who}, drawn taken apart into exactly ${n} separate pieces (${list}), front view with every piece upright and straight and laid out in the order of the anatomy, with ${col(centre)} in a centre column from top to bottom, ${col(ll)} in a column from top to bottom under the left half of the torso, ${col(lr)} in a column from top to bottom under the right half of the torso, ${col(al)} hanging straight down in a column at the far left of the image level with the torso, ${col(ar)} hanging straight down in a column at the far right of the image level with the torso${tail ? ', and the tail on its own in the top right corner beside the head' : ''}, every piece drawn whole including the area hidden at each joint so that each end that meets another piece finishes in a full rounded joint cap and the torso is complete with nothing attached, no piece touching or overlapping another and a clear empty gap around each one, ${keyed ? `as masked cut-outs on a solid flat fill of pure ${/green|lime|emerald|frog|lizard|dragon|plant|leaf/i.test(who) ? 'magenta (#FF00FF)' : 'chroma-key green (#00FF00)'} with no gradient, texture or shadow in the background` : 'on a transparent background (or one flat solid colour that appears nowhere on the character if transparency is not available)'}, all in ${look}, with the same line weight, colours and even lighting on every piece and each left piece mirroring its right piece, with no text, labels, numbers, arrows, guide lines, shadows, floor, border, scenery or assembled version of the character, as a square image.`;
+  return `A character parts sheet for 2D cut-out puppet animation of ${who}, drawn taken apart into exactly ${n} separate pieces (${list}), front view with every piece upright and straight and laid out in the order of the anatomy, with ${col(centre)} in a centre column from top to bottom, ${col(ll)} in a column from top to bottom under the left half of the torso, ${col(lr)} in a column from top to bottom under the right half of the torso, ${col(al)} hanging straight down in a column at the far left of the image level with the torso, ${col(ar)} hanging straight down in a column at the far right of the image level with the torso${tail ? ', and the tail on its own in the top right corner beside the head' : ''}, every piece drawn whole including the area hidden at each joint so that each end that meets another piece finishes in a full rounded joint cap and the torso is complete with nothing attached, no piece touching or overlapping another and a clear empty gap around each one, ${keyed ? `as masked cut-outs on a solid flat fill of pure ${/green|lime|emerald|frog|lizard|dragon|plant|leaf/i.test(who) ? 'magenta (#FF00FF)' : 'chroma-key green (#00FF00)'} with no gradient, texture or shadow in the background` : 'on a transparent background (or one flat solid colour that appears nowhere on the character if transparency is not available)'}, all in ${look}, with the same line weight, colours and even lighting on every piece and each left piece mirroring its right piece, with no text, labels, numbers, arrows, guide lines, shadows, floor, border, scenery or assembled version of the character, ${portrait ? 'as a tall 9:16 portrait image' : 'as a square image'}.`;
 }
 function sheetLabelPrompt(slots, n) { return `This picture is a parts sheet for a 2D cut-out puppet: ${n} separate body-part pieces, each inside a numbered box. Name every piece.\nAllowed names: ${slots.join(', ')}. A name ending in _l is the piece on the LEFT half of the picture, _r the one on the right half. Use each name at most once. Use "extra" for anything that is not one of these.\nReply with a single JSON object, nothing else: {"labels":{"1":"head","2":"torso"}}`; }
 /* Recognize pieces from the sheet layout: centre column, arm columns outside, leg columns inside, each read top to bottom. */
@@ -734,7 +734,7 @@ if (typeof module !== 'undefined') module.exports = AS;
 <script>
 (() => {
 'use strict';
-const VERSION = '2.4.1', KEY = 'animation-studio.v1', D2R = Math.PI / 180;
+const VERSION = '2.4.2', KEY = 'animation-studio.v1', D2R = Math.PI / 180;
 const $ = id => document.getElementById(id);
 const el = (tag, props, ...kids) => { const e = document.createElement(tag); for (const k in props || {}) { const v = props[k]; if (v === null || v === undefined || v === false) continue; if (k === 'class') e.className = v; else if (k === 'text') e.textContent = v; else if (k.slice(0, 2) === 'on') e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? '' : v); } kids.flat().forEach(c => { if (c !== null && c !== undefined && c !== false) e.append(c); }); return e; };
 const FORMATS = { '16:9': 16 / 9, 'iPhone': 9 / 19.5, 'iPad': 4 / 3, 'Square': 1 };
@@ -1129,7 +1129,8 @@ function spicyExplain(e) {
 }
 async function spicyPaint(prompt, token) {
   const auth = token ? { Authorization: 'Bearer ' + token } : {}, call = async (url, opt) => { let r; try { r = await fetch(url, opt); } catch (e) { throw { code: 'blocked', message: '' }; } if (!r.ok) { let t = ''; try { t = (await r.text()).slice(0, 200); } catch (e) { } throw { code: 'http_' + r.status, message: t }; } return r; };
-  const body = { prompt, width: 1024, height: 1024, seed: -1, steps: 8, cfg: 1, sampler_name: 'Euler', enable_lora: false, lora_name: 'krea2_darkbrush.safetensors', lora_strength: 0.8, trigger_word: '', prompt_enhance: false, thinking: false, max_tokens: 512 };
+  /* parts sheets always go to Spicy as a 9:16 portrait */
+  const body = { prompt, width: 720, height: 1280, seed: -1, steps: 8, cfg: 1, sampler_name: 'Euler', enable_lora: false, lora_name: 'krea2_darkbrush.safetensors', lora_strength: 0.8, trigger_word: '', prompt_enhance: false, thinking: false, max_tokens: 512 };
   const start = await (await call(`${SPICY.base}/gradio_api/call/v2/${SPICY.endpoint}`, { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, auth), body: JSON.stringify(body) })).json();
   if (!start || !start.event_id) throw { code: 'no_event', message: 'Spicy did not return a job id.' };
   const stream = await (await call(`${SPICY.base}/gradio_api/call/${SPICY.endpoint}/${start.event_id}`, { headers: auth })).text();
@@ -1140,8 +1141,8 @@ async function spicyPaint(prompt, token) {
   return await (await call(url, /^data:/.test(url) ? {} : { headers: auth })).blob();
 }
 async function paintWithSpicy() {
-  if (S.busy) return; const sh = S.sheet; sh.keyed = true; sh.prompt = AS.sheetPrompt(sh.desc, sh.type, sh.tail, sh.style, true);
-  S.busy = true; S.stepsFor = 'sheet'; S.steps = [{ t: 'Spicy is painting the parts sheet (this can take a minute)', state: 'on' }]; render();
+  if (S.busy) return; const sh = S.sheet; sh.keyed = true; sh.prompt = AS.sheetPrompt(sh.desc, sh.type, sh.tail, sh.style, true, true);
+  S.busy = true; S.stepsFor = 'sheet'; S.steps = [{ t: 'Spicy is painting the parts sheet at 9:16 (this can take a minute)', state: 'on' }]; render();
   let blob = null;
   try { blob = await spicyPaint(sh.prompt, hfToken()); if (!blob || !blob.size) throw { code: 'no_image', message: '' }; if (sh.shot) URL.revokeObjectURL(sh.shot); sh.shot = URL.createObjectURL(blob); }
   catch (e) { S.steps[0].state = 'bad'; S.steps[0].extra = spicyExplain(e && e.code ? e : { code: 'error', message: (e && e.message) || String(e) }); S.busy = false; render(); return; }
@@ -1263,7 +1264,7 @@ function panelSheet() {
     el('p', { class: 'mute', text: T.parts }),
     el('label', { class: 'check' }, el('input', { type: 'checkbox', id: 'sheetTail', checked: sh.tail, onchange: e => { sh.tail = e.target.checked; sh.prompt = ''; render(); } }), ' This character has a tail (one more piece)'),
     el('label', { class: 'check' }, el('input', { type: 'checkbox', id: 'sheetKey', checked: sh.keyed, onchange: e => { sh.keyed = e.target.checked; sh.prompt = ''; render(); } }), ' Flat green background, for models that cannot paint transparency'),
-    el('div', { class: 'row' }, btn('Paint with Spicy and rig it', paintWithSpicy, { class: 'primary', disabled: S.busy }), el('span', { class: 'mute', text: 'Calls your Spicy-krea2 Space directly. It paints on flat green, and the app removes the green.' })),
+    el('div', { class: 'row' }, btn('Paint with Spicy and rig it', paintWithSpicy, { class: 'primary', disabled: S.busy }), el('span', { class: 'mute', text: 'Calls your Spicy-krea2 Space directly, always at 9:16. It paints on flat green, and the app removes the green.' })),
     el('label', { for: 'hfTok', text: 'Hugging Face token (optional; kept only in this browser, never in saved files)' }), el('input', { type: 'password', id: 'hfTok', autocomplete: 'off', value: hfToken(), placeholder: 'hf_\u2026', onchange: e => hfToken(e.target.value.trim()) }),
     sh.shot ? el('img', { src: sh.shot, alt: 'The parts sheet Spicy painted', style: 'max-width:220px;width:100%;border:1px solid var(--line);border-radius:8px;display:block;margin:8px 0' }) : null,
     el('div', { class: 'row' }, btn('Write the prompt only', () => { sh.prompt = AS.sheetPrompt(sh.desc, sh.type, sh.tail, sh.style, sh.keyed); render(); }), sh.prompt ? btn('Copy prompt', () => copy(sh.prompt)) : null),
