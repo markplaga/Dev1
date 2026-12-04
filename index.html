@@ -49,6 +49,7 @@ h3{font:700 15px/1.3 var(--body);margin:16px 0 6px}label{display:block;font-size
 .blk.snd{touch-action:none;background:color-mix(in srgb,var(--ai) 16%,var(--panel));border-color:var(--ai);cursor:grab}.blk.snd.off{opacity:.45}
 .blk.bub{touch-action:none;background:color-mix(in srgb,var(--accent) 22%,var(--panel));border-color:var(--accent);cursor:grab}.lane.sub{height:40px}.lane.sub .blk{top:4px;height:30px}
 .names .lname.sub{height:40px;line-height:40px;color:var(--mute);font-style:italic;padding-left:16px;font-weight:400;box-shadow:none}
+.lane.off{opacity:.4}.blk.hid{border-style:dashed;opacity:.55}
 #phead{position:absolute;top:0;bottom:0;width:2px;background:var(--bad);pointer-events:none}
 .ktrack{position:relative;height:44px;margin:14px 18px 0;border-top:2px solid var(--line)}
 .kdot{position:absolute;top:6px;width:30px;height:30px;min-height:0;padding:0;border-radius:50%;font-weight:700}.kdot.sel{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
@@ -751,7 +752,7 @@ if (typeof module !== 'undefined') module.exports = AS;
 <script>
 (() => {
 'use strict';
-const VERSION = '2.7.0', KEY = 'animation-studio.v1', D2R = Math.PI / 180;
+const VERSION = '2.8.0', KEY = 'animation-studio.v1', D2R = Math.PI / 180;
 const $ = id => document.getElementById(id);
 const el = (tag, props, ...kids) => { const e = document.createElement(tag); for (const k in props || {}) { const v = props[k]; if (v === null || v === undefined || v === false) continue; if (k === 'class') e.className = v; else if (k === 'text') e.textContent = v; else if (k.slice(0, 2) === 'on') e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? '' : v); } kids.flat().forEach(c => { if (c !== null && c !== undefined && c !== false) e.append(c); }); return e; };
 const FORMATS = { '16:9': 16 / 9, 'iPhone': 9 / 19.5, 'iPad': 4 / 3, 'Square': 1 };
@@ -833,11 +834,11 @@ function drawBubble(g, b, x, yTop, W, H, alpha) {
   g.fillStyle = '#1b2130'; g.textAlign = 'center'; g.textBaseline = 'middle'; lines.forEach((l, i) => g.fillText(l, bx + bw / 2, by + pad * 0.75 + fs * 0.62 + i * fs * 1.25));
   g.restore();
 }
-function cleanTimeline(list) { return (Array.isArray(list) ? list : []).map(r => { const s = cleanAction(r); if (!s) return null; return { id: s.id, title: s.title, json: s.json, repeat: s.repeat, x: typeof r.x === 'number' && isFinite(r.x) ? AS.clamp(r.x, 0, 1) : null, wait: AS.clamp(+r.wait || 0, 0, 60) }; }).filter(Boolean); }
+function cleanTimeline(list) { return (Array.isArray(list) ? list : []).map(r => { const s = cleanAction(r); if (!s) return null; return { id: s.id, title: s.title, json: s.json, repeat: s.repeat, x: typeof r.x === 'number' && isFinite(r.x) ? AS.clamp(r.x, 0, 1) : null, wait: AS.clamp(+r.wait || 0, 0, 60), hidden: !!r.hidden }; }).filter(Boolean); }
 function cleanKf(k) { const o = { name: 'My action', loop: false, keys: [], sel: -1 }; if (!k || typeof k !== 'object') return o; o.name = String(k.name || o.name).slice(0, 60); o.loop = !!k.loop; o.keys = (Array.isArray(k.keys) ? k.keys : []).filter(q => q && q.pose && typeof q.pose === 'object').slice(0, 60).map(q => ({ id: String(q.id || aid()), gap: AS.clamp(+q.gap || 1, 0.05, 20), ease: ['linear', 'in', 'out', 'inOut', 'step'].includes(q.ease) ? q.ease : 'inOut', pose: q.pose, x: AS.clamp(+q.x || 0.5, 0, 1), lift: AS.clamp(+q.lift || 0, 0, 0.4) })); return o; }
 /* Older saves kept one shared timeline whose position meant "moves to". Give it to one character and shift positions to "starts at". */
 function legacyTimeline(d) { const tl = cleanTimeline(d.timeline); if (!tl.length || S.profiles.some(p => p.timeline.length)) return; const start = typeof d.tlStart === 'number' ? d.tlStart : typeof d.timelineStart === 'number' ? d.timelineStart : 0.5, ends = tl.map(s => s.x); tl.forEach((s, i) => { s.x = i === 0 ? start : ends[i - 1]; }); cur().timeline = tl; }
-function packProfile(p) { return { id: p.id, name: p.rig.name, rig: AS.rawRig(p.rig), pose: p.pose, animations: [], chat: p.chat.slice(-24), scene: p.scene, timeline: p.timeline, bubbles: p.bubbles, tlStart: p.tlStart, kf: p.kf, place: p.place }; }
+function packProfile(p) { return { id: p.id, name: p.rig.name, rig: AS.rawRig(p.rig), pose: p.pose, animations: [], chat: p.chat.slice(-24), scene: p.scene, timeline: p.timeline, bubbles: p.bubbles, tlStart: p.tlStart, onTL: !!p.onTL, tlHidden: !!p.tlHidden, kf: p.kf, place: p.place }; }
 function store() {
   try { sessionStorage.setItem(KEY + '.session', JSON.stringify(S.session.map(a => ({ id: a.id, title: a.title, json: a.json, savedId: a.savedId })))); } catch (e) { }
   const data = { v: 2, sheets: S.sheets, sounds: packSounds(), soundChannels: S.chan, actions: S.actions, tlLoop: S.tlLoop, profileName: S.profileName, profiles: S.profiles.map(packProfile), scenes: S.scenes.slice(AS.SCENES.length), settings: { format: S.format, scene: S.scene, cur: S.cur } };
@@ -851,7 +852,7 @@ async function unpackProfile(o) {
   rig.pieces.forEach(p => { p.shapes = p.shapes || []; if (p.role === 'elbow' && Array.isArray(p.range) && (p.range[0] === 0 || p.range[1] === 0)) p.range = AS.defaultRange('elbow', p.side); });
   if (rig.sheet && rig.sheetLayers !== 3) { const by = {}; rig.pieces.forEach(p => { by[p.id] = p; }); for (const p of rig.pieces) { let d = 0, q = p; while (q.parent && by[q.parent] && d < 20) { q = by[q.parent]; d++; } p.layer = p.role === 'extra' ? 1 : p.role === 'neck' ? 5 : p.role === 'head' ? 6 : Math.max(1, 4 - d); p.z = p.layer - d * 0.001; } rig.sheetLayers = 3; }
   AS.prepRig(rig);
-  const p = { id: o.id || uid(), rig, pose: o.pose || {}, animations: Array.isArray(o.animations) ? o.animations : [], chat: Array.isArray(o.chat) ? o.chat : [], scene: o.scene === undefined ? null : o.scene, timeline: cleanTimeline(o.timeline), bubbles: cleanBubbles(o.bubbles), tlStart: typeof o.tlStart === 'number' ? AS.clamp(o.tlStart, 0, 1) : 0.5, place: o.place && typeof o.place === 'object' ? { x: AS.clamp(+o.place.x || 0.5, 0, 1), lift: AS.clamp(+o.place.lift || 0, 0, 0.4) } : { x: 0.5, lift: 0 }, kf: cleanKf(o.kf) };
+  const p = { id: o.id || uid(), rig, pose: o.pose || {}, animations: Array.isArray(o.animations) ? o.animations : [], chat: Array.isArray(o.chat) ? o.chat : [], scene: o.scene === undefined ? null : o.scene, timeline: cleanTimeline(o.timeline), bubbles: cleanBubbles(o.bubbles), onTL: !!o.onTL, tlHidden: !!o.tlHidden, tlStart: typeof o.tlStart === 'number' ? AS.clamp(o.tlStart, 0, 1) : 0.5, place: o.place && typeof o.place === 'object' ? { x: AS.clamp(+o.place.x || 0.5, 0, 1), lift: AS.clamp(+o.place.lift || 0, 0, 0.4) } : { x: 0.5, lift: 0 }, kf: cleanKf(o.kf) };
   if (rig.image) { try { rig.img = await loadImg(rig.image); buildSprites(rig); } catch (e) { rig.image = undefined; } }
   if (rig.sheet) for (const q of rig.pieces) { if (typeof q.tex === 'string' && /^data:image\//.test(q.tex)) { try { q.sprite = { c: await loadImg(q.tex), x: q.tx, y: q.ty, w: q.tw, h: q.th }; } catch (e) { } } }
   return p;
@@ -955,8 +956,8 @@ function drawActor(rig, sol, sc, W, H, keep) {
 const tlTime = () => (S.anim && S.anim.loop ? S.t % S.anim.duration : S.t);
 function drawStage() {
   const W = cv.width, H = cv.height, sc = S.scenes[S.scene] || S.scenes[0]; AS.drawScene(ctx, sc, W, H);
-  if (S.cast && S.cast.length && S.animOn && S.act.list === 'timeline') { lastSol = null; const tt = tlTime(); for (const a of S.cast.slice().sort((x, y) => (x.p === cur()) - (y.p === cur()))) { const sol = AS.fullPose(a.anim, a.p.rig, tt), xf = drawActor(a.p.rig, sol, sc, W, H, a.p === cur()); a.sx = xf.X; a.half = a.p.rig.box.w * xf.sy * 0.5; a.top = xf.Y + (a.p.rig.topG - sol.low) * xf.sy; }
-    for (const a of S.cast) for (const b of a.p.bubbles) if (tt >= b.start && tt < b.start + b.dur) drawBubble(ctx, b, a.sx, a.top, W, H, AS.clamp(Math.min((tt - b.start) / 0.15, (b.start + b.dur - tt) / 0.15), 0, 1));
+  if (S.cast && S.cast.length && S.animOn && S.act.list === 'timeline') { lastSol = null; const tt = tlTime(); for (const a of S.cast.slice().sort((x, y) => (x.p === cur()) - (y.p === cur()))) { if (hiddenAt(a, tt)) { a.sx = null; continue; } const sol = AS.fullPose(a.anim, a.p.rig, tt), xf = drawActor(a.p.rig, sol, sc, W, H, a.p === cur()); a.sx = xf.X; a.half = a.p.rig.box.w * xf.sy * 0.5; a.top = xf.Y + (a.p.rig.topG - sol.low) * xf.sy; }
+    for (const a of S.cast) for (const b of a.p.bubbles) if (a.sx !== null && tt >= b.start && tt < b.start + b.dur) drawBubble(ctx, b, a.sx, a.top, W, H, AS.clamp(Math.min((tt - b.start) / 0.15, (b.start + b.dur - tt) / 0.15), 0, 1));
     return; }
   drawActor(curRig(), currentSol(), sc, W, H, true);
 }
@@ -990,9 +991,13 @@ function renderPoseCanvas(rig, pose, labels) {
 }
 
 /* ---------- motion ---------- */
-const nSteps = () => S.profiles.reduce((n, p) => n + p.timeline.length, 0), hasTL = () => nSteps() > 0 || hasClips() || hasBubbles();
+const nSteps = () => S.profiles.reduce((n, p) => n + p.timeline.length, 0), hasTL = () => nSteps() > 0 || hasClips() || hasBubbles() || S.profiles.some(p => p.onTL);
+const onTimeline = p => !!(p.onTL || p.timeline.length || p.bubbles.length);
+/* a character is out of sight when its whole track is hidden, or while a step marked hidden plays (from the end of the step before it) */
+function hiddenAt(a, tt) { if (a.p.tlHidden) return true; const sp = a.json.spans || []; if (!sp.length) return false; let i = sp.findIndex(x => tt <= x.end + 1e-6); if (i < 0) i = sp.length - 1; return !!(a.p.timeline[i] && a.p.timeline[i].hidden); }
+function joinTL(p) { if (!onTimeline(p)) { const n = S.profiles.filter(q => q !== p && onTimeline(q)).length; if (n) p.tlStart = [0.5, 0.25, 0.75, 0.12, 0.88, 0.38, 0.62][n % 7]; } p.onTL = true; }
 /* Timeline playback: every character with steps performs its own track at the same time. */
-function buildCast() { const actors = []; for (const p of S.profiles) { if (!p.timeline.length && !p.bubbles.length) continue; const json = p.timeline.length ? AS.concat(p.timeline, false, p.tlStart) : { title: '', duration: 0.3, loop: false, exact: true, keyframes: [{ t: 0, pose: {}, root: { x: p.tlStart, y: AS.REST_Y } }], spans: [] }; actors.push({ p, json, anim: AS.checkAnimation(json, p.rig).anim }); } const dur = Math.max(0.3, soundEnd(), bubEnd(), ...actors.map(x => x.anim.duration)); S.cast = actors; S.animJSON = { title: 'Timeline', duration: dur, loop: S.tlLoop, keyframes: [{ t: 0, pose: {} }, { t: dur, pose: {} }] }; S.anim = AS.compile(S.animJSON); S.anim.duration = dur; S.animNotes = []; return { anim: S.anim, notes: [] }; }
+function buildCast() { const actors = []; for (const p of S.profiles) { if (!onTimeline(p)) continue; const json = p.timeline.length ? AS.concat(p.timeline, false, p.tlStart) : { title: '', duration: 0.3, loop: false, exact: true, keyframes: [{ t: 0, pose: {}, root: { x: p.tlStart, y: AS.REST_Y } }], spans: [] }; actors.push({ p, json, anim: AS.checkAnimation(json, p.rig).anim }); } const dur = Math.max(0.3, soundEnd(), bubEnd(), ...actors.map(x => x.anim.duration)); S.cast = actors; S.animJSON = { title: 'Timeline', duration: dur, loop: S.tlLoop, keyframes: [{ t: 0, pose: {} }, { t: dur, pose: {} }] }; S.anim = AS.compile(S.animJSON); S.anim.duration = dur; S.animNotes = []; return { anim: S.anim, notes: [] }; }
 function recheck() { if (S.act.list === 'timeline') return buildCast(); S.cast = null; if (!S.animJSON) { S.anim = null; return null; } const r = AS.checkAnimation(S.animJSON, curRig()); S.anim = r.anim; S.animNotes = r.notes; return r; }
 function useAnim(json, play) { S.animJSON = json; const r = recheck(); S.t = 0; S.animOn = true; S.playing = play !== false; syncTransport(); S.dirty = true; return r; }
 function syncTransport() { $('play').textContent = S.playing ? 'Pause' : 'Play'; $('animTitle').textContent = S.anim ? S.anim.title + (S.anim.loop ? ' · loop' : '') + ' · ' + S.anim.duration.toFixed(1) + 's' : 'No motion yet'; }
@@ -1015,7 +1020,7 @@ function saveAction() {
   if (sv) { sv.json = json; sv.title = a.title; } else { sv = { id: aid(), title: a.title, json }; S.actions.unshift(sv); a.savedId = sv.id; }
   store(); toast(`Saved "${a.title}" to your actions.`); render();
 }
-function addTL(json, title) { const p = cur(); if (!p.timeline.length && nSteps()) { const n = S.profiles.filter(q => q.timeline.length).length; p.tlStart = [0.5, 0.25, 0.75, 0.12, 0.88, 0.38, 0.62][n % 7]; } const it = { id: aid(), title: String(title || json.title || 'Action').slice(0, 60), json: clone(json), repeat: 1, x: null, wait: 0 }; p.timeline.push(it); S.tlSel = it.id; if (S.act.list === 'timeline') recheck(); else if (S.tab === 'timeline') seekTL(0); store(); toast(`Added "${it.title}" to ${p.rig.name}’s timeline.`); render(); }
+function addTL(json, title) { const p = cur(); joinTL(p); const it = { id: aid(), title: String(title || json.title || 'Action').slice(0, 60), json: clone(json), repeat: 1, x: null, wait: 0, hidden: false }; p.timeline.push(it); S.tlSel = it.id; if (S.act.list === 'timeline') recheck(); else if (S.tab === 'timeline') seekTL(0); store(); toast(`Added "${it.title}" to ${p.rig.name}’s timeline.`); render(); }
 function seekTL(t) { if (!hasTL()) return; S.act = { list: 'timeline', id: null }; recheck(); S.animOn = true; S.playing = false; S.t = AS.clamp(t, 0, S.anim.duration); syncTransport(); S.dirty = true; }
 function playTL() { if (!hasTL()) return toast('Add an action or a sound to the timeline first.'); primeAudio(); S.act = { list: 'timeline', id: null }; useAnim(null); render(); }
 function tlChanged() { store(); if (S.tab === 'timeline' && S.act.list !== 'timeline' && hasTL()) { const t = S.t; seekTL(0); }
@@ -1268,7 +1273,7 @@ async function writeScene() {
 
 /* ---------- save, restore, record ---------- */
 function fileJSON(one) {
-  const assets = {}, profiles = (one ? [one] : S.profiles).map(p => { const o = packProfile(p); if (o.rig.image) { assets[p.id] = o.rig.image; o.rig.image = 'asset:' + p.id; } return { id: o.id, name: o.name, rig: o.rig, pose: o.pose, placement: { x: 0.5, scale: 1 }, animations: [], timeline: o.timeline, bubbles: o.bubbles, tlStart: o.tlStart, kf: o.kf, place: o.place, environment: one ? null : o.scene, background: one && p.scene !== null && p.scene >= AS.SCENES.length ? S.scenes[p.scene] : undefined, chat: one ? [] : o.chat }; });
+  const assets = {}, profiles = (one ? [one] : S.profiles).map(p => { const o = packProfile(p); if (o.rig.image) { assets[p.id] = o.rig.image; o.rig.image = 'asset:' + p.id; } return { id: o.id, name: o.name, rig: o.rig, pose: o.pose, placement: { x: 0.5, scale: 1 }, animations: [], timeline: o.timeline, bubbles: o.bubbles, tlStart: o.tlStart, onTL: o.onTL, tlHidden: o.tlHidden, kf: o.kf, place: o.place, environment: one ? null : o.scene, background: one && p.scene !== null && p.scene >= AS.SCENES.length ? S.scenes[p.scene] : undefined, chat: one ? [] : o.chat }; });
   const out = { format: 'animation-studio', version: 2, kind: one ? 'character' : 'profile', name: one ? one.rig.name : S.profileName, app: VERSION, saved: new Date().toISOString(), profiles, assets };
   if (!one) { const acts = S.actions.map(a => ({ id: a.id, title: a.title, json: a.json })); for (const a of S.session) if (!isSaved(a)) acts.push({ id: a.id, title: a.title, json: a.json }); Object.assign(out, { actions: acts, timelineLoop: S.tlLoop, sheets: S.sheets, sounds: packSounds(), soundChannels: S.chan, backgrounds: S.scenes.slice(AS.SCENES.length), settings: { format: S.format, scene: S.scene, cur: S.cur } }); }
   return JSON.stringify(out);
@@ -1281,7 +1286,7 @@ async function saveOut(filename, data) {
 async function loadFile(file) {
   try {
     const d = JSON.parse(await file.text()); if (!d || d.format !== 'animation-studio' || !Array.isArray(d.profiles)) throw new Error('This is not an Animation Studio file (format should be "animation-studio").');
-    const ps = []; for (const o of d.profiles) { const rig = o.rig || {}; if (typeof rig.image === 'string' && rig.image.indexOf('asset:') === 0) rig.image = (d.assets || {})[rig.image.slice(6)]; if (rig.image && !/^data:image\//.test(rig.image)) rig.image = undefined; const p = await unpackProfile({ id: o.id, rig, pose: o.pose, animations: o.animations, chat: o.chat, scene: o.environment, timeline: o.timeline, bubbles: o.bubbles, tlStart: o.tlStart, kf: o.kf, place: o.place }); p.bg = o.background; ps.push(p); }
+    const ps = []; for (const o of d.profiles) { const rig = o.rig || {}; if (typeof rig.image === 'string' && rig.image.indexOf('asset:') === 0) rig.image = (d.assets || {})[rig.image.slice(6)]; if (rig.image && !/^data:image\//.test(rig.image)) rig.image = undefined; const p = await unpackProfile({ id: o.id, rig, pose: o.pose, animations: o.animations, chat: o.chat, scene: o.environment, timeline: o.timeline, bubbles: o.bubbles, onTL: o.onTL, tlHidden: o.tlHidden, tlStart: o.tlStart, kf: o.kf, place: o.place }); p.bg = o.background; ps.push(p); }
     if (!ps.length) throw new Error('The file holds no characters.');
     if (d.kind === 'character') {
       for (const p of ps) { if (S.profiles.some(q => q.id === p.id)) p.id = uid(); p.scene = null; if (p.bg) { S.scenes.push(AS.cleanScene(p.bg)); p.scene = S.scenes.length - 1; hydrateScenes(); } delete p.bg; p.animations = []; S.profiles.push(p); }
@@ -1356,11 +1361,11 @@ function panelDirect() {
 }
 const TL_PPS = 46;
 function panelTimeline() {
-  const me = cur(), rows = S.profiles.filter(p => p.timeline.length || p.bubbles.length || p === me), data = rows.map(p => ({ p, spans: p.timeline.length ? AS.concat(p.timeline, false, p.tlStart).spans : [] }));
+  const me = cur(), rows = S.profiles.filter(p => onTimeline(p) || p === me), data = rows.map(p => ({ p, spans: p.timeline.length ? AS.concat(p.timeline, false, p.tlStart).spans : [] }));
   const total = Math.max(2, soundEnd(), bubEnd(), ...data.map(d => d.spans.length ? d.spans[d.spans.length - 1].end : 0)), W = (Math.ceil(total) + 1) * TL_PPS;
   const ruler = el('div', { class: 'ruler', style: `width:${W}px` }, Array.from({ length: Math.ceil(total) + 2 }, (_, i) => el('span', { style: `left:${i * TL_PPS}px`, text: i + 's' })));
   const bubLane = d => (d.p.bubbles.length || d.p === me) ? el('div', { class: 'lane sub' + (d.p === me ? ' cur' : ''), style: `width:${W}px` }, d.p.bubbles.map(b => el('button', { type: 'button', class: 'blk bub' + (S.tlSel === b.id ? ' sel' : ''), style: `left:${b.start * TL_PPS}px;width:${Math.max(20, b.dur * TL_PPS - 2)}px`, title: b.text, text: (b.kind === 'thought' ? '\u25cb ' : '\u201c') + (b.text || '\u2026'), onclick: e => e.stopPropagation(), onpointerdown: e => dragClip(b, e, d.p) }))) : null;
-  const lanes = data.flatMap(d => [el('div', { class: 'lane' + (d.p === me ? ' cur' : ''), style: `width:${W}px` }, d.p.timeline.map((it, i) => { const sp = d.spans[i]; return el('button', { type: 'button', class: 'blk' + (S.tlSel === it.id ? ' sel' : ''), style: `left:${sp.start * TL_PPS}px;width:${Math.max(20, (sp.end - sp.start) * TL_PPS - 2)}px`, title: it.title, text: it.title, onclick: e => { e.stopPropagation(); selectChar(d.p); S.tlSel = it.id; seekTL(sp.start); render(); } }); })), bubLane(d)]);
+  const lanes = data.flatMap(d => [el('div', { class: 'lane' + (d.p === me ? ' cur' : '') + (d.p.tlHidden ? ' off' : ''), style: `width:${W}px` }, d.p.timeline.map((it, i) => { const sp = d.spans[i]; return el('button', { type: 'button', class: 'blk' + (S.tlSel === it.id ? ' sel' : '') + (it.hidden ? ' hid' : ''), style: `left:${sp.start * TL_PPS}px;width:${Math.max(20, (sp.end - sp.start) * TL_PPS - 2)}px`, title: it.title, text: it.title, onclick: e => { e.stopPropagation(); selectChar(d.p); S.tlSel = it.id; seekTL(sp.start); render(); } }); })), bubLane(d)]);
   const dragClip = (c, e, owner) => { e.stopPropagation(); const b = e.currentTarget, x0 = e.clientX, s0 = c.start; let moved = false; try { b.setPointerCapture(e.pointerId); } catch (x) { }
     const mv = ev => { const dx = ev.clientX - x0; if (Math.abs(dx) > 3) moved = true; if (moved) { c.start = Math.max(0, Math.round((s0 + dx / TL_PPS) * 20) / 20); b.style.left = c.start * TL_PPS + 'px'; } }, up = () => { b.removeEventListener('pointermove', mv); b.removeEventListener('pointerup', up); b.removeEventListener('pointercancel', up); S.tlSel = c.id; const ci = S.chan.findIndex(ch => ch.clips.includes(c)); if (ci >= 0) S.sndChan = ci; if (owner) { selectChar(owner); tlChanged(); seekTL(c.start + 0.2); render(); } else tlChanged(); };
     b.addEventListener('pointermove', mv); b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); };
@@ -1368,7 +1373,7 @@ function panelTimeline() {
   const sNames = S.chan.map((ch, ci) => el('button', { type: 'button', class: 'lname' + (ci === S.sndChan ? ' cur' : ''), text: `Sound ${ci + 1}` + (ch.mute ? ' (muted)' : ''), onclick: () => { S.sndChan = ci; S.tlSel = null; render(); } }));
   let clip = null, clipCh = -1; S.chan.forEach((ch, ci) => ch.clips.forEach(c => { if (c.id === S.tlSel) { clip = c; clipCh = ci; } }));
   const scroll = el('div', { class: 'tscroll', id: 'tscroll', onscroll: e => { S.tlScroll = e.target.scrollLeft; }, onclick: e => { const r = e.currentTarget.getBoundingClientRect(); seekTL((e.clientX - r.left + e.currentTarget.scrollLeft) / TL_PPS); } }, ruler, lanes, sLanes, el('div', { id: 'phead', style: `left:${(S.act.list === 'timeline' ? tlTime() : 0) * TL_PPS}px` }));
-  const names = el('div', { class: 'names' }, el('div', { class: 'ruler' }), data.flatMap(d => [el('button', { type: 'button', class: 'lname' + (d.p === me ? ' cur' : ''), text: d.p.rig.name, title: 'Work on ' + d.p.rig.name, onclick: () => { selectChar(d.p); S.tlSel = null; render(); } }), (d.p.bubbles.length || d.p === me) ? el('div', { class: 'lname sub', text: 'says, thinks' }) : null]), sNames);
+  const names = el('div', { class: 'names' }, el('div', { class: 'ruler' }), data.flatMap(d => [el('button', { type: 'button', class: 'lname' + (d.p === me ? ' cur' : ''), text: d.p.rig.name + (d.p.tlHidden ? ' (hidden)' : ''), title: 'Work on ' + d.p.rig.name, onclick: () => { selectChar(d.p); S.tlSel = null; render(); } }), (d.p.bubbles.length || d.p === me) ? el('div', { class: 'lname sub', text: 'says, thinks' }) : null]), sNames);
   const idx = me.timeline.findIndex(it => it.id === S.tlSel), it = me.timeline[idx], mv = d => { const j = idx + d, t = me.timeline; if (j < 0 || j >= t.length) return; const x = t[idx]; t[idx] = t[j]; t[j] = x; tlChanged(); };
   const startOf = i => { for (let k = i; k >= 0; k--) if (me.timeline[k].x !== null && me.timeline[k].x !== undefined) return me.timeline[k].x; return me.tlStart; };
   let editor = el('p', { class: 'mute', text: me.timeline.length ? 'Tap a block to change it. Tap the ruler to move the playhead.' : `${me.rig.name} has nothing on its timeline yet. Add actions from the lists below.` });
@@ -1377,7 +1382,7 @@ function panelTimeline() {
     editor = [el('h3', { text: `${idx + 1}. ${it.title}` }), el('div', { class: 'row' },
       el('label', { for: 'tlRep', text: 'Plays', style: 'margin:0' }), el('select', { id: 'tlRep', style: 'width:auto', onchange: e => { it.repeat = +e.target.value; tlChanged(); } }, [1, 2, 3, 4, 6, 8].map(n => el('option', { value: n, selected: n === it.repeat, text: n + '×' }))),
       el('label', { for: 'tlWait', text: 'Waits first', style: 'margin:0' }), el('select', { id: 'tlWait', style: 'width:auto', onchange: e => { it.wait = +e.target.value; tlChanged(); } }, [0, 0.5, 1, 1.5, 2, 3, 4, 5, 8, 10].map(n => el('option', { value: n, selected: n === it.wait, text: n + 's' }))),
-      btn('◀ Earlier', () => mv(-1), { disabled: idx === 0 }), btn('Later ▶', () => mv(1), { disabled: idx === me.timeline.length - 1 }), btn('Remove', () => { me.timeline.splice(idx, 1); S.tlSel = null; tlChanged(); })),
+      el('label', { class: 'check', style: 'margin:0' }, el('input', { type: 'checkbox', id: 'tlHid', checked: !!it.hidden, onchange: e => { it.hidden = e.target.checked; tlChanged(); } }),  ' Hidden while this plays'), btn('◀ Earlier', () => mv(-1), { disabled: idx === 0 }), btn('Later ▶', () => mv(1), { disabled: idx === me.timeline.length - 1 }), btn('Remove', () => { me.timeline.splice(idx, 1); S.tlSel = null; tlChanged(); })),
       el('div', { class: 'posrow' }, el('label', { for: 'tlX', text: 'Starts at', style: 'margin:0' }), el('input', { type: 'range', id: 'tlX', min: 0, max: 100, value: Math.round(startOf(idx) * 100), oninput: e => { it.x = +e.target.value / 100; out.textContent = e.target.value + '% across'; seekTL(AS.concat(me.timeline, false, me.tlStart).spans[idx].start); }, onchange: () => { store(); render(); } }), out, it.x !== null ? btn('Same as before', () => { it.x = null; tlChanged(); }) : null),
       el('p', { class: 'mute', text: 'You can also drag the character on the stage to set where this action starts. If the next action starts somewhere else, the character travels there while this one plays.' })];
   }
@@ -1412,6 +1417,11 @@ function panelTimeline() {
   return [el('h2', { text: 'Timeline' }), el('p', { class: 'mute', text: 'One track per character with its speech and thought bubbles under it, then the sound channels. Everything plays together.' }),
     el('div', { class: 'tl' }, names, scroll),
     el('div', { class: 'row' }, btn('Play timeline', playTL, { class: 'primary', disabled: !hasTL() }), el('label', { class: 'check', style: 'margin:0' }, el('input', { type: 'checkbox', id: 'tlLoop', checked: S.tlLoop, onchange: e => { S.tlLoop = e.target.checked; tlChanged(); } }), ' Loop'), btn('Clear ' + me.rig.name, () => { me.timeline = []; S.tlSel = null; tlChanged(); }, { disabled: !me.timeline.length }), el('span', { class: 'mute', text: hasTL() ? `${total.toFixed(1)}s` : '' })),
+    (() => { const off = S.profiles.filter(p => !onTimeline(p)), pick = el('select', { id: 'tlAdd', 'aria-label': 'Character to add', style: 'width:auto;max-width:60%' }, off.map(p => el('option', { value: p.id, text: p.rig.name })));
+      return [el('h3', { text: 'Characters on the timeline' }), el('div', { class: 'row' }, off.length ? [pick, btn('Add to the timeline', () => { const p = S.profiles.find(q => q.id === pick.value); if (!p) return; joinTL(p); selectChar(p); S.tlSel = null; tlChanged(); if (S.act.list !== 'timeline') seekTL(0); render(); })] : el('span', { class: 'mute', text: 'Every character is on the timeline.' })),
+        el('div', { class: 'row' }, onTimeline(me) ? btn(me.tlHidden ? `Show ${me.rig.name}` : `Hide ${me.rig.name}`, () => { me.tlHidden = !me.tlHidden; tlChanged(); }, { 'aria-pressed': String(!!me.tlHidden) }) : btn(`Add ${me.rig.name} to the timeline`, () => { joinTL(me); tlChanged(); if (S.act.list !== 'timeline') seekTL(0); render(); }),
+          onTimeline(me) ? btn(`Take ${me.rig.name} off, with its steps and bubbles`, () => { me.onTL = false; me.tlHidden = false; me.timeline = []; me.bubbles = []; S.tlSel = null; tlChanged(); }) : null),
+        el('p', { class: 'mute', text: 'A character on the timeline stands on stage even with no actions. Hide a whole character here, or tick Hidden on a single step to hide it only while that step plays.' })]; })(),
     editor, bubbles, sounds,
     el('h2', { text: `Add to ${me.rig.name}’s timeline` }),
     lib('Made this session', S.session, 'session', 'Actions the Director writes, you change, or you build from key poses appear here and stay until you close this page.'),
@@ -1532,7 +1542,7 @@ function down(p) {
     drag = { k: 'pan', p, v: Object.assign({}, S.view) }; return;
   }
   if (S.cast && S.cast.length && S.animOn && S.act.list === 'timeline') {
-    let hit = null, hd = 1e9; for (const x of S.cast) { const d = Math.abs((x.sx || 0) - p[0]); if (d < Math.max(40 * dpr, x.half || 0) && d < hd) { hd = d; hit = x; } } if (!hit) return;
+    let hit = null, hd = 1e9; for (const x of S.cast) { if (x.sx === null || x.sx === undefined) continue; const d = Math.abs(x.sx - p[0]); if (d < Math.max(40 * dpr, x.half || 0) && d < hd) { hd = d; hit = x; } } if (!hit) return;
     selectChar(hit.p); const tt = tlTime(), sp = hit.json.spans; let i = 0; for (let k = 0; k < sp.length; k++) if (sp[k].start <= tt + 0.13) i = k;
     if (!sp.length) { S.playing = false; syncTransport(); drag = { k: 'tlstart', p: hit.p, x0: hit.p.tlStart, px: p[0] }; if (S.tab === 'timeline') render(); return; }
     const it = hit.p.timeline[i]; S.tlSel = it.id; S.playing = false; syncTransport(); drag = { k: 'tlx', it, i, p: hit.p, x0: sp[i].x, px: p[0], moved: false }; if (S.tab === 'timeline') render(); return;
