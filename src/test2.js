@@ -108,3 +108,11 @@ console.log(fail ? fail + ' FAILED' : 'ALL PASS');
   { const r = A.buildCharacter(A.CAST[0]); A.validateRig(r); const nk = r.pieces.find(p => p.role === 'neck'); A.renamePiece(r, nk, 'neck'); const p = A.addPiece(r, { name: 'x', w: 200, h: 200 }); A.validateRig(r); ok3(p.role === 'head' && p.parent === 'neck' && p.id === 'head', 'missing head goes on the neck: ' + p.role + ' ' + p.id);
     const r2 = A.buildCharacter(A.CAST[0]); A.validateRig(r2); const n2 = r2.pieces.find(p => p.role === 'neck'); if (!r2.pieces.some(q => q.parent === n2.id)) { A.removePiece(r2, n2); A.validateRig(r2); const p2 = A.addPiece(r2, { name: 'x', w: 200, h: 200 }); A.validateRig(r2); ok3(p2.role === 'neck' && p2.parent === r2.root.id && p2.id === 'head', 'missing head goes on the body: ' + p2.role + ' ' + p2.id); } else console.log('note: body-head case not run'); }
   console.log(bad ? bad + ' FAILED (pieces)' : 'ALL PASS (pieces)'); }
+// Facing: which view shows at each moment of a timeline
+{ const A = require('./engine.js'); let bad = 0; const ok4 = (c, m) => { if (!c) { bad++; console.log('FAIL facing', m); } };
+  const spans = [{ start: 0, end: 1 }, { start: 1.25, end: 2.25 }, { start: 3.25, end: 7.25 }, { start: 7.5, end: 8.5 }], steps = [{ face: '' }, { face: 'left' }, { face: 'spin-left' }, {}];
+  const at = t => A.facingAt(steps, spans, t, 'forward');
+  ok4(at(0) === 'forward' && at(1) === 'forward', 'keeps its own view'); ok4(at(1.1) === 'left' && at(2.25) === 'left', 'a step faces a view from the end of the step before');
+  ok4(at(2.5) === 'left' && at(3.25) === 'left', 'waits before a spin hold the last facing'); ok4(at(3.26) === 'left' && at(4.3) === 'backward' && at(5.3) === 'right' && at(6.3) === 'forward' && at(7.25) === 'left', 'spin goes left, backward, right, forward and ends where it began: ' + [3.26, 4.3, 5.3, 6.3, 7.25].map(at));
+  ok4(at(8) === 'left' && at(99) === 'left', 'later steps keep the facing'); ok4(A.facingAt([{ face: 'spin-right' }], [{ start: 0, end: 4 }], 1.5, 'forward') === 'right', 'spin the other way'); ok4(A.facingAt([], [], 1, 'backward') === 'backward' && A.facingAt([], [], 1, undefined) === 'forward', 'no steps');
+  console.log(bad ? bad + ' FAILED (facing)' : 'ALL PASS (facing)'); }

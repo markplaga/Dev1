@@ -746,6 +746,14 @@ const VIEWS = [
   ['right', 'Right', 'seen from the side, with the character facing right toward the right edge of the image', 'each left piece matching its right piece in size and style'],
   ['backward', 'Backward', 'seen from behind, with the character facing backward away from the viewer and showing its back', 'each left piece mirroring its right piece']
 ];
+/* Facing. A turn passes through the views in this order: forward, left, backward, right. */
+const VIEW_KEYS = VIEWS.map(v => v[0]), TURN = ['forward', 'left', 'backward', 'right'], FACES = VIEW_KEYS.concat(['spin-left', 'spin-right']);
+/* Which view a character shows at time tt. steps[i].face is '' (as before), a view, or a full spin; spans[i] is that step's start and end. A step's facing applies from the end of the step before it. */
+function facingAt(steps, spans, tt, base) {
+  let cur = VIEW_KEYS.includes(base) ? base : 'forward'; if (!spans || !spans.length) return cur; let i = spans.findIndex(x => tt <= x.end + 1e-6); if (i < 0) i = spans.length - 1;
+  for (let k = 0; k <= i; k++) { const f = steps[k] && steps[k].face; if (VIEW_KEYS.includes(f)) cur = f; else if (k === i && (f === 'spin-left' || f === 'spin-right')) { const sp = spans[i], n = Math.min(4, Math.floor(clamp((tt - sp.start) / Math.max(1e-6, sp.end - sp.start), 0, 1) * 4 + 1e-9)); cur = TURN[(TURN.indexOf(cur) + (f === 'spin-left' ? n : -n) + 8) % 4]; } }
+  return cur;
+}
 function sheetPrompts(desc, type, tail, style, keyed) { return VIEWS.map(v => sheetPrompt(desc, type, tail, style, keyed, v[0])); }
 function sheetPrompt(desc, type, tail, style, keyed, facing) {
   const view = VIEWS.find(v => v[0] === facing) || VIEWS[0];
@@ -801,7 +809,7 @@ function assembleSheet(cls, type, name) {
   return { name: String(name || 'Sheet character').slice(0, 40), notes: `${SHEET[type].label} parts-sheet rig.`, sheet: true, sheetLayers: 3, sheetType: type, pieces: P.map(p => { const o = G([p.comp.x0, p.comp.y0], p.d); return { id: p.id, parent: p.parent, role: p.role, side: p.side, layer: p.layer, z: p.layer - p.depth * 0.001, pivot: G(p.pivot, Z), outline: p.comp.hull.map(q => G(q, p.d).map(Math.round)), tx: o[0], ty: o[1], tw: p.comp.w * s, th: p.comp.h * s, comp: p.comp, shapes: [] }; }) };
 }
 
-return { REST_Y, CHAR_H, FLOOR_Y, RANGE, ROLES, clamp, lerp, sgn, defaultRange, mul, apply, rotAbout, bbox, centroid, polyArea, path, drawShape, cleanShape, prepRig, rawRig, tiers, validateRig, sanitizeRig, rigSpec, solve, lowOf, finalize, compile, decompile, sampleTrack, poseAt, fullPose, retarget, bandFor, peaks, checkAnimation, template, matchTemplate, tweak, matchTweak, concat, TPL, directorPrompt, revisePrompt, designPrompt, scenePrompt, rigPrompt, checkPrompt, buildCharacter, CAST, SCENES, convexHull, duplicatePiece, mirrorPiece, targetOf, VIEWS, sheetPrompts, movePiece, descendants, pieceEnds, attachPiece, assembleRig, snapTargets, removePiece, reparentPiece, renamePiece, scalePiece, addPiece, relayer, rigEditPrompt, applyRigOps, STYLES, SHEET, sheetSlots, sheetType, sheetPrompt, sheetLabelPrompt, classifySheet, assembleSheet, cleanScene, drawScene };
+return { REST_Y, CHAR_H, FLOOR_Y, RANGE, ROLES, clamp, lerp, sgn, defaultRange, mul, apply, rotAbout, bbox, centroid, polyArea, path, drawShape, cleanShape, prepRig, rawRig, tiers, validateRig, sanitizeRig, rigSpec, solve, lowOf, finalize, compile, decompile, sampleTrack, poseAt, fullPose, retarget, bandFor, peaks, checkAnimation, template, matchTemplate, tweak, matchTweak, concat, TPL, directorPrompt, revisePrompt, designPrompt, scenePrompt, rigPrompt, checkPrompt, buildCharacter, CAST, SCENES, convexHull, duplicatePiece, mirrorPiece, targetOf, VIEWS, VIEW_KEYS, FACES, facingAt, sheetPrompts, movePiece, descendants, pieceEnds, attachPiece, assembleRig, snapTargets, removePiece, reparentPiece, renamePiece, scalePiece, addPiece, relayer, rigEditPrompt, applyRigOps, STYLES, SHEET, sheetSlots, sheetType, sheetPrompt, sheetLabelPrompt, classifySheet, assembleSheet, cleanScene, drawScene };
 })();
 if (typeof module !== 'undefined') module.exports = AS;
 
@@ -809,7 +817,7 @@ if (typeof module !== 'undefined') module.exports = AS;
 <script>
 (() => {
 'use strict';
-const VERSION = '2.12.0', KEY = 'animation-studio.v1', D2R = Math.PI / 180;
+const VERSION = '2.13.0', KEY = 'animation-studio.v1', D2R = Math.PI / 180;
 const $ = id => document.getElementById(id);
 const el = (tag, props, ...kids) => { const e = document.createElement(tag); for (const k in props || {}) { const v = props[k]; if (v === null || v === undefined || v === false) continue; if (k === 'class') e.className = v; else if (k === 'text') e.textContent = v; else if (k.slice(0, 2) === 'on') e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? '' : v); } kids.flat().forEach(c => { if (c !== null && c !== undefined && c !== false) e.append(c); }); return e; };
 const FORMATS = { '16:9': 16 / 9, 'iPhone': 9 / 19.5, 'iPad': 4 / 3, 'Square': 1 };
@@ -909,11 +917,11 @@ function drawBubble(g, b, x, yTop, W, H, alpha) {
   g.fillStyle = '#1b2130'; g.textAlign = 'center'; g.textBaseline = 'middle'; lines.forEach((l, i) => g.fillText(l, bx + bw / 2, by + pad * 0.75 + fs * 0.62 + i * fs * 1.25));
   g.restore();
 }
-function cleanTimeline(list) { return (Array.isArray(list) ? list : []).map(r => { const s = cleanAction(r); if (!s) return null; return { id: s.id, title: s.title, json: s.json, repeat: s.repeat, x: typeof r.x === 'number' && isFinite(r.x) ? AS.clamp(r.x, 0, 1) : null, wait: AS.clamp(+r.wait || 0, 0, 60), hidden: !!r.hidden, pose: !!r.pose }; }).filter(Boolean); }
+function cleanTimeline(list) { return (Array.isArray(list) ? list : []).map(r => { const s = cleanAction(r); if (!s) return null; return { id: s.id, title: s.title, json: s.json, repeat: s.repeat, x: typeof r.x === 'number' && isFinite(r.x) ? AS.clamp(r.x, 0, 1) : null, wait: AS.clamp(+r.wait || 0, 0, 60), hidden: !!r.hidden, pose: !!r.pose, face: AS.FACES.includes(r.face) ? r.face : '' }; }).filter(Boolean); }
 function cleanKf(k) { const o = { name: 'My action', loop: false, keys: [], sel: -1 }; if (!k || typeof k !== 'object') return o; o.name = String(k.name || o.name).slice(0, 60); o.loop = !!k.loop; o.keys = (Array.isArray(k.keys) ? k.keys : []).filter(q => q && q.pose && typeof q.pose === 'object').slice(0, 60).map(q => ({ id: String(q.id || aid()), gap: AS.clamp(+q.gap || 1, 0.05, 20), ease: ['linear', 'in', 'out', 'inOut', 'step'].includes(q.ease) ? q.ease : 'inOut', pose: q.pose, x: AS.clamp(+q.x || 0.5, 0, 1), lift: AS.clamp(+q.lift || 0, 0, 0.4) })); return o; }
 /* Older saves kept one shared timeline whose position meant "moves to". Give it to one character and shift positions to "starts at". */
 function legacyTimeline(d) { const tl = cleanTimeline(d.timeline); if (!tl.length || S.profiles.some(p => p.timeline.length)) return; const start = typeof d.tlStart === 'number' ? d.tlStart : typeof d.timelineStart === 'number' ? d.timelineStart : 0.5, ends = tl.map(s => s.x); tl.forEach((s, i) => { s.x = i === 0 ? start : ends[i - 1]; }); cur().timeline = tl; }
-function packProfile(p) { return { id: p.id, name: p.rig.name, rig: AS.rawRig(p.rig), pose: p.pose, animations: [], chat: p.chat.slice(-24), scene: p.scene, timeline: p.timeline, bubbles: p.bubbles, tlStart: p.tlStart, onTL: !!p.onTL, tlHidden: !!p.tlHidden, kf: p.kf, place: p.place }; }
+function packProfile(p) { return { id: p.id, name: p.rig.name, rig: AS.rawRig(p.rig), pose: p.pose, animations: [], chat: p.chat.slice(-24), scene: p.scene, timeline: p.timeline, bubbles: p.bubbles, tlStart: p.tlStart, onTL: !!p.onTL, tlHidden: !!p.tlHidden, kf: p.kf, place: p.place, group: p.group, view: p.view }; }
 function store() {
   try { sessionStorage.setItem(KEY + '.session', JSON.stringify(S.session.map(a => ({ id: a.id, title: a.title, json: a.json, savedId: a.savedId })))); } catch (e) { }
   const data = { v: 2, poses: S.poses, sheets: S.sheets, refs: S.refs, sounds: packSounds(), soundChannels: S.chan, actions: S.actions, tlLoop: S.tlLoop, profileName: S.profileName, log: (S.log || []).slice(-1000), profiles: S.profiles.map(packProfile), scenes: S.scenes.slice(AS.SCENES.length), settings: { format: S.format, scene: S.scene, cur: S.cur } };
@@ -928,6 +936,7 @@ async function unpackProfile(o) {
   if (rig.sheet && rig.sheetLayers !== 3) { const by = {}; rig.pieces.forEach(p => { by[p.id] = p; }); for (const p of rig.pieces) { let d = 0, q = p; while (q.parent && by[q.parent] && d < 20) { q = by[q.parent]; d++; } p.layer = p.role === 'extra' ? 1 : p.role === 'neck' ? 5 : p.role === 'head' ? 6 : Math.max(1, 4 - d); p.z = p.layer - d * 0.001; } rig.sheetLayers = 3; }
   AS.prepRig(rig);
   const p = { id: o.id || uid(), rig, pose: o.pose || {}, animations: Array.isArray(o.animations) ? o.animations : [], chat: Array.isArray(o.chat) ? o.chat : [], scene: o.scene === undefined ? null : o.scene, timeline: cleanTimeline(o.timeline), bubbles: cleanBubbles(o.bubbles), onTL: !!o.onTL, tlHidden: !!o.tlHidden, tlStart: typeof o.tlStart === 'number' ? AS.clamp(o.tlStart, 0, 1) : 0.5, place: o.place && typeof o.place === 'object' ? { x: AS.clamp(+o.place.x || 0.5, 0, 1), lift: AS.clamp(+o.place.lift || 0, 0, 0.4) } : { x: 0.5, lift: 0 }, kf: cleanKf(o.kf) };
+  if (typeof o.group === 'string') p.group = o.group.slice(0, 40); if (AS.VIEW_KEYS.includes(o.view)) p.view = o.view;
   if (rig.image) { try { rig.img = await loadImg(rig.image); buildSprites(rig); } catch (e) { rig.image = undefined; } }
   if (!rig.image) for (const q of rig.pieces) { if (typeof q.tex === 'string' && /^data:image\//.test(q.tex)) { try { q.sprite = { c: await loadImg(q.tex), x: q.tx, y: q.ty, w: q.tw, h: q.th }; } catch (e) { } } }
   return p;
@@ -1032,7 +1041,7 @@ function drawActor(rig, sol, sc, W, H, keep) {
 const tlTime = () => (S.anim && S.anim.loop ? S.t % S.anim.duration : S.t);
 function drawStage() {
   const W = cv.width, H = cv.height, sc = S.scenes[S.scene] || S.scenes[0]; AS.drawScene(ctx, sc, W, H);
-  if (S.cast && S.cast.length && S.animOn && S.act.list === 'timeline') { lastSol = null; const tt = tlTime(); for (const a of S.cast.slice().sort((x, y) => (x.p === cur()) - (y.p === cur()))) { if (hiddenAt(a, tt)) { a.sx = null; continue; } const sol = AS.fullPose(a.anim, a.p.rig, tt), xf = drawActor(a.p.rig, sol, sc, W, H, a.p === cur()); a.sx = xf.X; a.half = a.p.rig.box.w * xf.sy * 0.5; a.top = xf.Y + (a.p.rig.topG - sol.low) * xf.sy; }
+  if (S.cast && S.cast.length && S.animOn && S.act.list === 'timeline') { lastSol = null; const tt = tlTime(); for (const a of S.cast.slice().sort((x, y) => (x.p === cur()) - (y.p === cur()))) { if (hiddenAt(a, tt)) { a.sx = null; continue; } const v = a.p.group ? viewFor(a.p, AS.facingAt(a.p.timeline, a.json.spans, tt, a.p.view)) : { p: a.p }, rig = v.p.rig, anim = v.p === a.p ? a.anim : (a.alt[v.p.id] || (a.alt[v.p.id] = AS.checkAnimation(a.json, rig).anim)), sol = AS.fullPose(anim, rig, tt); if (v.mirror) sol.root.flip = !sol.root.flip; const xf = drawActor(rig, sol, sc, W, H, a.p === cur() && v.p === a.p); a.sx = xf.X; a.half = rig.box.w * xf.sy * 0.5; a.top = xf.Y + (rig.topG - sol.low) * xf.sy; }
     for (const a of S.cast) for (const b of a.p.bubbles) if (a.sx !== null && tt >= b.start && tt < b.start + b.dur) drawBubble(ctx, b, a.sx, a.top, W, H, AS.clamp(Math.min((tt - b.start) / 0.15, (b.start + b.dur - tt) / 0.15), 0, 1));
     return; }
   drawActor(curRig(), currentSol(), sc, W, H, true);
@@ -1072,8 +1081,15 @@ const onTimeline = p => !!(p.onTL || p.timeline.length || p.bubbles.length);
 /* a character is out of sight when its whole track is hidden, or while a step marked hidden plays (from the end of the step before it) */
 function hiddenAt(a, tt) { if (a.p.tlHidden) return true; const sp = a.json.spans || []; if (!sp.length) return false; let i = sp.findIndex(x => tt <= x.end + 1e-6); if (i < 0) i = sp.length - 1; return !!(a.p.timeline[i] && a.p.timeline[i].hidden); }
 function joinTL(p) { if (!onTimeline(p)) { const n = S.profiles.filter(q => q !== p && onTimeline(q)).length; if (n) p.tlStart = [0.5, 0.25, 0.75, 0.12, 0.88, 0.38, 0.62][n % 7]; } p.onTL = true; }
+/* Views: characters that share a group are one character seen from different sides. */
+const viewName = k => (AS.VIEWS.find(v => v[0] === k) || [0, k])[1];
+function viewsOf(p) { const m = {}; if (!p.group) return m; for (const q of S.profiles) if (q.group === p.group && q.view && !m[q.view]) m[q.view] = q; return m; }
+/* The character to draw for a facing. A missing left or right view is the other one mirrored; any other missing view leaves the character as it is. */
+function viewFor(p, key) { const m = viewsOf(p); if (m[key]) return { p: m[key], mirror: false }; const opp = { left: 'right', right: 'left' }[key]; if (opp && m[opp]) return { p: m[opp], mirror: true }; return { p, mirror: false }; }
+function linkViewsByName() { const by = {}; for (const p of S.profiles) { if (p.group === '') continue; const m = /^(.*\S)\s*[-_ ]\s*(forward|front|left|right|backward|back)$/i.exec(p.rig.name || ''); if (!m) continue; const k = m[1].toLowerCase(), v = { front: 'forward', back: 'backward' }[m[2].toLowerCase()] || m[2].toLowerCase(); (by[k] = by[k] || []).push([p, v]); } let n = 0; for (const k in by) { if (by[k].length < 2) continue; const had = by[k].find(([p]) => p.group), g = had ? had[0].group : uid(); for (const [p, v] of by[k]) { if (p.group) continue; p.group = g; p.view = v; n++; } } return n; }
+function setGroup(p, other) { if (!other) { p.group = ''; return; } if (!other.group) { other.group = uid(); if (!other.view) other.view = 'forward'; } p.group = other.group; if (!p.view) p.view = AS.VIEW_KEYS.find(k => !viewsOf(other)[k]) || 'forward'; }
 /* Timeline playback: every character with steps performs its own track at the same time. */
-function buildCast() { const actors = []; for (const p of S.profiles) { if (!onTimeline(p)) continue; const json = p.timeline.length ? AS.concat(p.timeline, false, p.tlStart) : { title: '', duration: 0.3, loop: false, exact: true, keyframes: [{ t: 0, pose: {}, root: { x: p.tlStart, y: AS.REST_Y } }], spans: [] }; actors.push({ p, json, anim: AS.checkAnimation(json, p.rig).anim }); } const dur = Math.max(0.3, soundEnd(), bubEnd(), ...actors.map(x => x.anim.duration)); S.cast = actors; S.animJSON = { title: 'Timeline', duration: dur, loop: S.tlLoop, keyframes: [{ t: 0, pose: {} }, { t: dur, pose: {} }] }; S.anim = AS.compile(S.animJSON); S.anim.duration = dur; S.animNotes = []; return { anim: S.anim, notes: [] }; }
+function buildCast() { const actors = []; for (const p of S.profiles) { if (!onTimeline(p)) continue; const json = p.timeline.length ? AS.concat(p.timeline, false, p.tlStart) : { title: '', duration: 0.3, loop: false, exact: true, keyframes: [{ t: 0, pose: {}, root: { x: p.tlStart, y: AS.REST_Y } }], spans: [] }; actors.push({ p, json, anim: AS.checkAnimation(json, p.rig).anim, alt: {} }); } const dur = Math.max(0.3, soundEnd(), bubEnd(), ...actors.map(x => x.anim.duration)); S.cast = actors; S.animJSON = { title: 'Timeline', duration: dur, loop: S.tlLoop, keyframes: [{ t: 0, pose: {} }, { t: dur, pose: {} }] }; S.anim = AS.compile(S.animJSON); S.anim.duration = dur; S.animNotes = []; return { anim: S.anim, notes: [] }; }
 function recheck() { if (S.act.list === 'timeline') return buildCast(); S.cast = null; if (!S.animJSON) { S.anim = null; return null; } const r = AS.checkAnimation(S.animJSON, curRig()); S.anim = r.anim; S.animNotes = r.notes; return r; }
 function useAnim(json, play) { S.animJSON = json; const r = recheck(); S.t = 0; S.animOn = true; S.playing = play !== false; syncTransport(); S.dirty = true; return r; }
 function syncTransport() { $('play').textContent = S.playing ? 'Pause' : 'Play'; $('animTitle').textContent = S.anim ? S.anim.title + (S.anim.loop ? ' · loop' : '') + ' · ' + S.anim.duration.toFixed(1) + 's' : 'No motion yet'; }
@@ -1300,11 +1316,11 @@ async function paintFourViews() {
   let blobs;
   try { blobs = await spicyFour(prompts, hfToken()); if (!blobs || blobs.length !== 4 || blobs.some(b => !b || !b.size)) throw { code: 'no_image', message: 'Spicy did not return four pictures.' }; }
   catch (e) { S.steps[0].state = 'bad'; S.steps[0].extra = spicyExplain(e && e.code ? e : { code: 'error', message: (e && e.message) || String(e) }); S.busy = false; render(); return; }
-  S.steps[0].state = 'done'; let made = 0;
+  S.steps[0].state = 'done'; let made = 0; const gid = uid();
   for (let i = 3; i >= 0; i--) { try { keepSheet(`${base}-${AS.VIEWS[i][0]}`, await blobData(blobs[i]), prompts[i]); } catch (e) { } }
   for (let i = 0; i < 4; i++) {
     S.steps[i + 1].state = 'on'; render(); const o = { sub: true, name: `${base}-${AS.VIEWS[i][0]}` };
-    try { await importSheet(blobs[i], o); S.steps[i + 1].state = 'done'; S.steps[i + 1].extra = o.summary; made++; } catch (e) { S.steps[i + 1].state = 'bad'; S.steps[i + 1].extra = explain(e); }
+    try { const n0 = S.profiles.length; await importSheet(blobs[i], o); if (S.profiles.length > n0) { const np = S.profiles[S.profiles.length - 1]; np.group = gid; np.view = AS.VIEWS[i][0]; } S.steps[i + 1].state = 'done'; S.steps[i + 1].extra = o.summary; made++; } catch (e) { S.steps[i + 1].state = 'bad'; S.steps[i + 1].extra = explain(e); }
   }
   S.busy = false; if (made) { S.act = { list: 'builtin', id: 'idle' }; useAnim(AS.template('idle')); } store(); resize(); render();
 }
@@ -1388,7 +1404,7 @@ async function writeScene() {
 
 /* ---------- save, restore, record ---------- */
 function fileJSON(one) {
-  const assets = {}, profiles = (one ? [one] : S.profiles).map(p => { const o = packProfile(p); if (o.rig.image) { assets[p.id] = o.rig.image; o.rig.image = 'asset:' + p.id; } return { id: o.id, name: o.name, rig: o.rig, pose: o.pose, placement: { x: 0.5, scale: 1 }, animations: [], timeline: o.timeline, bubbles: o.bubbles, tlStart: o.tlStart, onTL: o.onTL, tlHidden: o.tlHidden, kf: o.kf, place: o.place, environment: one ? null : o.scene, background: one && p.scene !== null && p.scene >= AS.SCENES.length ? S.scenes[p.scene] : undefined, chat: one ? [] : o.chat }; });
+  const assets = {}, profiles = (one ? [one] : S.profiles).map(p => { const o = packProfile(p); if (o.rig.image) { assets[p.id] = o.rig.image; o.rig.image = 'asset:' + p.id; } return { id: o.id, name: o.name, rig: o.rig, pose: o.pose, placement: { x: 0.5, scale: 1 }, animations: [], timeline: o.timeline, bubbles: o.bubbles, tlStart: o.tlStart, onTL: o.onTL, tlHidden: o.tlHidden, kf: o.kf, place: o.place, group: o.group, view: o.view, environment: one ? null : o.scene, background: one && p.scene !== null && p.scene >= AS.SCENES.length ? S.scenes[p.scene] : undefined, chat: one ? [] : o.chat }; });
   const out = { format: 'animation-studio', version: 2, kind: one ? 'character' : 'profile', name: one ? one.rig.name : S.profileName, app: VERSION, saved: new Date().toISOString(), profiles, assets };
   if (!one) { const acts = S.actions.map(a => ({ id: a.id, title: a.title, json: a.json })); for (const a of S.session) if (!isSaved(a)) acts.push({ id: a.id, title: a.title, json: a.json }); Object.assign(out, { log: S.log || [], actions: acts, timelineLoop: S.tlLoop, poses: S.poses, sheets: S.keepRefs ? S.sheets : [], refs: S.keepRefs ? S.refs : [], sounds: packSounds(), soundChannels: S.chan, backgrounds: S.scenes.slice(AS.SCENES.length), settings: { format: S.format, scene: S.scene, cur: S.cur } }); }
   return JSON.stringify(out);
@@ -1415,7 +1431,7 @@ async function saveAs() {
 async function loadFile(file) {
   try {
     const d = JSON.parse(await file.text()); if (!d || d.format !== 'animation-studio' || !Array.isArray(d.profiles)) throw new Error('This is not an Animation Studio file (format should be "animation-studio").');
-    const ps = []; for (const o of d.profiles) { const rig = o.rig || {}; if (typeof rig.image === 'string' && rig.image.indexOf('asset:') === 0) rig.image = (d.assets || {})[rig.image.slice(6)]; if (rig.image && !/^data:image\//.test(rig.image)) rig.image = undefined; const p = await unpackProfile({ id: o.id, rig, pose: o.pose, animations: o.animations, chat: o.chat, scene: o.environment, timeline: o.timeline, bubbles: o.bubbles, onTL: o.onTL, tlHidden: o.tlHidden, tlStart: o.tlStart, kf: o.kf, place: o.place }); p.bg = o.background; ps.push(p); }
+    const ps = []; for (const o of d.profiles) { const rig = o.rig || {}; if (typeof rig.image === 'string' && rig.image.indexOf('asset:') === 0) rig.image = (d.assets || {})[rig.image.slice(6)]; if (rig.image && !/^data:image\//.test(rig.image)) rig.image = undefined; const p = await unpackProfile({ id: o.id, rig, pose: o.pose, animations: o.animations, chat: o.chat, scene: o.environment, timeline: o.timeline, bubbles: o.bubbles, onTL: o.onTL, tlHidden: o.tlHidden, tlStart: o.tlStart, kf: o.kf, place: o.place, group: o.group, view: o.view }); p.bg = o.background; ps.push(p); }
     if (!ps.length) throw new Error('The file holds no characters.');
     if (d.kind === 'character') {
       for (const p of ps) { if (S.profiles.some(q => q.id === p.id)) p.id = uid(); p.scene = null; if (p.bg) { S.scenes.push(AS.cleanScene(p.bg)); p.scene = S.scenes.length - 1; hydrateScenes(); } delete p.bg; p.animations = []; S.profiles.push(p); }
@@ -1424,7 +1440,7 @@ async function loadFile(file) {
     S.profiles = ps; S.scenes = AS.SCENES.map(AS.cleanScene).concat((d.backgrounds || []).map(AS.cleanScene)); const st = d.settings || {}; if (FORMATS[st.format]) S.format = st.format; S.scene = AS.clamp(st.scene | 0, 0, S.scenes.length - 1); S.cur = AS.clamp(st.cur | 0, 0, ps.length - 1);
     for (const p of ps) { delete p.bg; if (p.scene !== null && !S.scenes[p.scene]) p.scene = null; }
     takeLists(d); hydrateScenes(); S.session = []; for (const p of ps) { for (const j of p.animations || []) { const a = cleanAction({ json: j }); if (a) S.actions.push({ id: a.id, title: a.title, json: a.json }); } p.animations = []; }
-    S.act = { list: 'builtin', id: 'idle' }; S.sel = null; useAnim(AS.template('idle')); store(); resize(); render(); toast(`Opened profile "${S.profileName}": ${ps.length} character${ps.length > 1 ? 's' : ''}, ${S.actions.length} action${S.actions.length === 1 ? '' : 's'}, ${nSteps()} timeline step${nSteps() === 1 ? '' : 's'}.`);
+    linkViewsByName(); S.act = { list: 'builtin', id: 'idle' }; S.sel = null; useAnim(AS.template('idle')); store(); resize(); render(); toast(`Opened profile "${S.profileName}": ${ps.length} character${ps.length > 1 ? 's' : ''}, ${S.actions.length} action${S.actions.length === 1 ? '' : 's'}, ${nSteps()} timeline step${nSteps() === 1 ? '' : 's'}.`);
   } catch (e) { toast('Could not open the file: ' + (e.message || e)); }
 }
 function record() {
@@ -1445,9 +1461,14 @@ function stepsList() { return S.steps ? el('ul', { class: 'steps' }, S.steps.map
 function panelCast() {
   const cards = S.profiles.map((p, i) => { const c = el('canvas', { width: 168, height: 168 }), g = c.getContext('2d'); drawChar(g, p.rig, restSol(p.rig), fitXf(p.rig, 168, 168, 60)); return el('button', { type: 'button', 'aria-pressed': String(i === S.cur), onclick: () => { S.cur = i; S.sel = null; S.selPt = -1; S.view = { z: 1, x: 0, y: 0 }; S.ideas = null; if (S.animJSON) { recheck(); S.animOn = true; } if (p.scene !== null && S.scenes[p.scene]) S.scene = p.scene; S.dirty = true; syncTransport(); store(); render(); } }, c, el('span', { text: p.rig.name }), el('span', { class: 'mute', text: tierText(p.rig) })); });
   const ta = el('textarea', { id: 'desc', rows: 2, placeholder: 'a brown bear in a red knitted scarf', 'aria-label': 'Describe a character' });
+  const me = cur(), vm = viewsOf(me), mates = Object.keys(vm).map(k => vm[k]).filter(q => q !== me), others = S.profiles.filter(q => q !== me && q.group !== (me.group || '\u0000')), relink = () => { if (S.cast) recheck(); S.dirty = true; store(); render(); };
+  const views = [el('h2', { text: 'Views of one character' }), el('p', { class: 'mute', text: me.group ? `${me.rig.name} is the ${viewName(me.view).toLowerCase()} view` + (mates.length ? ` of the same character as ${mates.map(q => `${q.rig.name} (${viewName(q.view).toLowerCase()})`).join(', ')}.` : '. No other view is linked yet.') + ' On the Timeline tab, each step can choose which way the character faces, or spin it round.' : 'Link characters that are the same character seen from different sides. A timeline step can then choose which way it faces, and the app swaps in that view.' }),
+    el('div', { class: 'row' }, el('select', { id: 'viewOf', 'aria-label': 'Same character as', style: 'width:auto', onchange: e => { const v = e.target.value; if (v === '') return; if (v === '-') setGroup(me, null); else setGroup(me, S.profiles.find(q => q.id === v)); relink(); } }, el('option', { value: '', text: me.group ? 'Link to another character\u2026' : 'Same character as\u2026' }), others.map(q => el('option', { value: q.id, text: q.rig.name })), me.group ? el('option', { value: '-', text: 'Not linked to anything' }) : null),
+      me.group ? el('select', { id: 'viewKey', 'aria-label': 'This view is', style: 'width:auto', onchange: e => { me.view = e.target.value; relink(); } }, AS.VIEWS.map(v => el('option', { value: v[0], selected: v[0] === me.view, text: 'This is the ' + v[1].toLowerCase() + ' view' + (vm[v[0]] && vm[v[0]] !== me ? ' (taken by ' + vm[v[0]].rig.name + ')' : '') }))) : null,
+      btn('Link views by name', () => { S.profiles.forEach(q => { if (q.group === '') q.group = undefined; }); const n = linkViewsByName(); relink(); toast(n ? `Linked ${n} characters whose names end in -forward, -left, -right or -backward.` : 'No unlinked characters share a name ending in -forward, -left, -right or -backward.'); }))];
   return [el('h2', { text: 'Cast' }), el('p', { class: 'mute', text: 'Pick a character. The motion that is playing carries over and is refitted to the new skeleton.' }), el('div', { class: 'cast' }, cards),
     el('h2', { text: 'Describe a character' }), ta, el('div', { class: 'row' }, btn('Create character', () => describe(ta.value), { class: 'primary ai', disabled: S.busy }), el('span', { class: 'mute', text: 'Design, paint, rig and first motion run without you.' })),
-    panelSheet(),
+    views, panelSheet(),
     el('h2', { text: 'Import a whole picture' }), el('p', { class: 'mute', text: 'One character, whole body, on a plain or transparent background. Arms away from the body cut best.' }), el('input', { type: 'file', id: 'pic', accept: 'image/*', 'aria-label': 'Picture to import', onchange: e => importPicture(e.target.files[0]) }), S.stepsFor !== 'sheet' ? stepsList() : null,
     S.profiles.length > 1 ? el('div', { class: 'row' }, btn('Remove ' + curRig().name, () => { S.profiles.splice(S.cur, 1); S.cur = Math.max(0, S.cur - 1); recheck(); S.dirty = true; store(); syncTransport(); render(); })) : null];
 }
@@ -1512,6 +1533,7 @@ function panelTimeline() {
       it.pose ? [el('label', { for: 'tlHold', text: 'Holds for', style: 'margin:0' }), el('select', { id: 'tlHold', style: 'width:auto', onchange: e => { const h = +e.target.value, k = it.json.keyframes; it.json.duration = h; if (k && k.length) k[k.length - 1].t = h; tlChanged(); } }, [0.5, 1, 1.5, 2, 3, 4, 5, 8, 10].map(n => el('option', { value: n, selected: n === it.json.duration, text: n + 's' })))]
         : [el('label', { for: 'tlRep', text: 'Plays', style: 'margin:0' }), el('select', { id: 'tlRep', style: 'width:auto', onchange: e => { it.repeat = +e.target.value; tlChanged(); } }, [1, 2, 3, 4, 6, 8].map(n => el('option', { value: n, selected: n === it.repeat, text: n + '×' })))],
       el('label', { for: 'tlWait', text: 'Waits first', style: 'margin:0' }), el('select', { id: 'tlWait', style: 'width:auto', onchange: e => { it.wait = +e.target.value; tlChanged(); } }, [0, 0.5, 1, 1.5, 2, 3, 4, 5, 8, 10].map(n => el('option', { value: n, selected: n === it.wait, text: n + 's' }))),
+      me.group ? [el('label', { for: 'tlFace', text: 'Facing', style: 'margin:0' }), el('select', { id: 'tlFace', style: 'width:auto', onchange: e => { it.face = e.target.value; tlChanged(); } }, [['', 'Same as before']].concat(AS.VIEWS.map(v => { const f = viewFor(me, v[0]); return [v[0], v[1] + (viewsOf(me)[v[0]] ? '' : f.mirror ? ' (mirrored ' + viewName(f.p.view).toLowerCase() + ')' : ' (no view linked)')]; }), [['spin-left', 'Spins once, turning left first'], ['spin-right', 'Spins once, turning right first']]).map(([v, t]) => el('option', { value: v, selected: v === (it.face || ''), text: t })))] : null,
       el('label', { class: 'check', style: 'margin:0' }, el('input', { type: 'checkbox', id: 'tlHid', checked: !!it.hidden, onchange: e => { it.hidden = e.target.checked; tlChanged(); } }),  ' Hidden while this plays'), btn('◀ Earlier', () => mv(-1), { disabled: idx === 0 }), btn('Later ▶', () => mv(1), { disabled: idx === me.timeline.length - 1 }), btn('Remove', () => { me.timeline.splice(idx, 1); S.tlSel = null; tlChanged(); })),
       el('div', { class: 'posrow' }, el('label', { for: 'tlX', text: 'Starts at', style: 'margin:0' }), el('input', { type: 'range', id: 'tlX', min: 0, max: 100, value: Math.round(startOf(idx) * 100), oninput: e => { it.x = +e.target.value / 100; out.textContent = e.target.value + '% across'; seekTL(AS.concat(me.timeline, false, me.tlStart).spans[idx].start); }, onchange: () => { store(); render(); } }), out, it.x !== null ? btn('Same as before', () => { it.x = null; tlChanged(); }) : null),
       el('p', { class: 'mute', text: 'You can also drag the character on the stage to set where this action starts. If the next action starts somewhere else, the character travels there while this one plays.' })];
@@ -1754,7 +1776,7 @@ function tick(ts) {
   requestAnimationFrame(tick);
 }
 (async () => {
-  await restore(); if (window.ResizeObserver) new ResizeObserver(resize).observe($('stageWrap')); window.addEventListener('resize', resize);
+  await restore(); linkViewsByName(); if (window.ResizeObserver) new ResizeObserver(resize).observe($('stageWrap')); window.addEventListener('resize', resize);
   const still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   S.act = { list: 'builtin', id: 'wave' }; useAnim(AS.template('wave'), !still); if (!cur().chat.length) say('app', 'Tell the Director what ' + curRig().name + ' should do, or pick a built-in motion.');
   const nameOf = t => { let n = t.getAttribute('aria-label') || ''; if (!n && t.id) { const l = document.querySelector('label[for="' + t.id + '"]'); n = (l && l.textContent) || t.id; } return (n || t.tagName.toLowerCase()).trim().slice(0, 60); };

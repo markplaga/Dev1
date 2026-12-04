@@ -644,6 +644,14 @@ const VIEWS = [
   ['right', 'Right', 'seen from the side, with the character facing right toward the right edge of the image', 'each left piece matching its right piece in size and style'],
   ['backward', 'Backward', 'seen from behind, with the character facing backward away from the viewer and showing its back', 'each left piece mirroring its right piece']
 ];
+/* Facing. A turn passes through the views in this order: forward, left, backward, right. */
+const VIEW_KEYS = VIEWS.map(v => v[0]), TURN = ['forward', 'left', 'backward', 'right'], FACES = VIEW_KEYS.concat(['spin-left', 'spin-right']);
+/* Which view a character shows at time tt. steps[i].face is '' (as before), a view, or a full spin; spans[i] is that step's start and end. A step's facing applies from the end of the step before it. */
+function facingAt(steps, spans, tt, base) {
+  let cur = VIEW_KEYS.includes(base) ? base : 'forward'; if (!spans || !spans.length) return cur; let i = spans.findIndex(x => tt <= x.end + 1e-6); if (i < 0) i = spans.length - 1;
+  for (let k = 0; k <= i; k++) { const f = steps[k] && steps[k].face; if (VIEW_KEYS.includes(f)) cur = f; else if (k === i && (f === 'spin-left' || f === 'spin-right')) { const sp = spans[i], n = Math.min(4, Math.floor(clamp((tt - sp.start) / Math.max(1e-6, sp.end - sp.start), 0, 1) * 4 + 1e-9)); cur = TURN[(TURN.indexOf(cur) + (f === 'spin-left' ? n : -n) + 8) % 4]; } }
+  return cur;
+}
 function sheetPrompts(desc, type, tail, style, keyed) { return VIEWS.map(v => sheetPrompt(desc, type, tail, style, keyed, v[0])); }
 function sheetPrompt(desc, type, tail, style, keyed, facing) {
   const view = VIEWS.find(v => v[0] === facing) || VIEWS[0];
@@ -699,6 +707,6 @@ function assembleSheet(cls, type, name) {
   return { name: String(name || 'Sheet character').slice(0, 40), notes: `${SHEET[type].label} parts-sheet rig.`, sheet: true, sheetLayers: 3, sheetType: type, pieces: P.map(p => { const o = G([p.comp.x0, p.comp.y0], p.d); return { id: p.id, parent: p.parent, role: p.role, side: p.side, layer: p.layer, z: p.layer - p.depth * 0.001, pivot: G(p.pivot, Z), outline: p.comp.hull.map(q => G(q, p.d).map(Math.round)), tx: o[0], ty: o[1], tw: p.comp.w * s, th: p.comp.h * s, comp: p.comp, shapes: [] }; }) };
 }
 
-return { REST_Y, CHAR_H, FLOOR_Y, RANGE, ROLES, clamp, lerp, sgn, defaultRange, mul, apply, rotAbout, bbox, centroid, polyArea, path, drawShape, cleanShape, prepRig, rawRig, tiers, validateRig, sanitizeRig, rigSpec, solve, lowOf, finalize, compile, decompile, sampleTrack, poseAt, fullPose, retarget, bandFor, peaks, checkAnimation, template, matchTemplate, tweak, matchTweak, concat, TPL, directorPrompt, revisePrompt, designPrompt, scenePrompt, rigPrompt, checkPrompt, buildCharacter, CAST, SCENES, convexHull, duplicatePiece, mirrorPiece, targetOf, VIEWS, sheetPrompts, movePiece, descendants, pieceEnds, attachPiece, assembleRig, snapTargets, removePiece, reparentPiece, renamePiece, scalePiece, addPiece, relayer, rigEditPrompt, applyRigOps, STYLES, SHEET, sheetSlots, sheetType, sheetPrompt, sheetLabelPrompt, classifySheet, assembleSheet, cleanScene, drawScene };
+return { REST_Y, CHAR_H, FLOOR_Y, RANGE, ROLES, clamp, lerp, sgn, defaultRange, mul, apply, rotAbout, bbox, centroid, polyArea, path, drawShape, cleanShape, prepRig, rawRig, tiers, validateRig, sanitizeRig, rigSpec, solve, lowOf, finalize, compile, decompile, sampleTrack, poseAt, fullPose, retarget, bandFor, peaks, checkAnimation, template, matchTemplate, tweak, matchTweak, concat, TPL, directorPrompt, revisePrompt, designPrompt, scenePrompt, rigPrompt, checkPrompt, buildCharacter, CAST, SCENES, convexHull, duplicatePiece, mirrorPiece, targetOf, VIEWS, VIEW_KEYS, FACES, facingAt, sheetPrompts, movePiece, descendants, pieceEnds, attachPiece, assembleRig, snapTargets, removePiece, reparentPiece, renamePiece, scalePiece, addPiece, relayer, rigEditPrompt, applyRigOps, STYLES, SHEET, sheetSlots, sheetType, sheetPrompt, sheetLabelPrompt, classifySheet, assembleSheet, cleanScene, drawScene };
 })();
 if (typeof module !== 'undefined') module.exports = AS;
