@@ -1,6 +1,6 @@
 (() => {
 'use strict';
-const VERSION = '2.4.2', KEY = 'animation-studio.v1', D2R = Math.PI / 180;
+const VERSION = '2.4.3', KEY = 'animation-studio.v1', D2R = Math.PI / 180;
 const $ = id => document.getElementById(id);
 const el = (tag, props, ...kids) => { const e = document.createElement(tag); for (const k in props || {}) { const v = props[k]; if (v === null || v === undefined || v === false) continue; if (k === 'class') e.className = v; else if (k === 'text') e.textContent = v; else if (k.slice(0, 2) === 'on') e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? '' : v); } kids.flat().forEach(c => { if (c !== null && c !== undefined && c !== false) e.append(c); }); return e; };
 const FORMATS = { '16:9': 16 / 9, 'iPhone': 9 / 19.5, 'iPad': 4 / 3, 'Square': 1 };
@@ -534,7 +534,7 @@ function panelSheet() {
     el('label', { for: 'hfTok', text: 'Hugging Face token (optional; kept only in this browser, never in saved files)' }), el('input', { type: 'password', id: 'hfTok', autocomplete: 'off', value: hfToken(), placeholder: 'hf_\u2026', onchange: e => hfToken(e.target.value.trim()) }),
     sh.shot ? el('img', { src: sh.shot, alt: 'The parts sheet Spicy painted', style: 'max-width:220px;width:100%;border:1px solid var(--line);border-radius:8px;display:block;margin:8px 0' }) : null,
     el('div', { class: 'row' }, btn('Write the prompt only', () => { sh.prompt = AS.sheetPrompt(sh.desc, sh.type, sh.tail, sh.style, sh.keyed); render(); }), sh.prompt ? btn('Copy prompt', () => copy(sh.prompt)) : null),
-    sh.prompt ? [el('pre', { class: 'wrap', text: sh.prompt }), el('p', { class: 'mute', text: `Paste this into your image model. It asks for ${T.n + (sh.tail ? 1 : 0)} separate pieces on a ${sh.keyed ? 'flat green' : 'transparent'} background.` })] : null,
+    sh.prompt ? [el('pre', { class: 'wrap', text: sh.prompt }), el('p', { class: 'mute', text: `Paste this into your image model. It asks for ${T.n + (sh.tail ? 1 : 0)} separate pieces on a ${sh.keyed ? 'flat green' : 'transparent'} background, as a tall 9:16 image. Set your image model to 9:16 as well.` })] : null,
     el('h3', { text: '2. Import the parts sheet' }),
     el('label', { for: 'sheetAs', text: 'Rig type' }), el('select', { id: 'sheetAs', onchange: e => { S.sheetImport = e.target.value; } }, el('option', { value: 'auto', selected: S.sheetImport === 'auto', text: 'Work it out from the number of pieces' }), types.map(k => el('option', { value: k, selected: k === S.sheetImport, text: `Treat as ${AS.SHEET[k].label.toLowerCase()} (${AS.SHEET[k].n} pieces)` }))),
     el('input', { type: 'file', id: 'sheetFile', accept: 'image/*', 'aria-label': 'Parts sheet to import', style: 'margin-top:8px', onchange: e => importSheet(e.target.files[0]) }), S.stepsFor === 'sheet' ? stepsList() : null];
