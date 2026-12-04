@@ -1,11 +1,11 @@
 (() => {
 'use strict';
-const VERSION = '2.4.3', KEY = 'animation-studio.v1', D2R = Math.PI / 180;
+const VERSION = '2.5.0', KEY = 'animation-studio.v1', D2R = Math.PI / 180;
 const $ = id => document.getElementById(id);
 const el = (tag, props, ...kids) => { const e = document.createElement(tag); for (const k in props || {}) { const v = props[k]; if (v === null || v === undefined || v === false) continue; if (k === 'class') e.className = v; else if (k === 'text') e.textContent = v; else if (k.slice(0, 2) === 'on') e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? '' : v); } kids.flat().forEach(c => { if (c !== null && c !== undefined && c !== false) e.append(c); }); return e; };
 const FORMATS = { '16:9': 16 / 9, 'iPhone': 9 / 19.5, 'iPad': 4 / 3, 'Square': 1 };
 const TABS = [['cast', 'Cast'], ['direct', 'Direct'], ['timeline', 'Timeline'], ['pose', 'Poses'], ['scene', 'Scene'], ['rig', 'Rig'], ['file', 'File']];
-const S = { profiles: [], cur: 2, scenes: AS.SCENES.map(AS.cleanScene), scene: 0, format: '16:9', tab: 'direct', playing: false, animOn: false, anim: null, animJSON: null, animNotes: [], t: 0, speed: 1, dirty: true, sel: null, selPt: -1, view: { z: 1, x: 0, y: 0 }, ideas: null, busy: false, actions: [], session: [], tlLoop: false, tlSel: null, tlScroll: 0, cast: null, sounds: [], chan: [{ mute: false, clips: [] }, { mute: false, clips: [] }], sndChan: 0, act: { list: null, id: null }, profileName: 'My profile', sheet: { desc: '', type: 'medium', style: 'flat', tail: false, keyed: false, prompt: '', shot: null }, sheetImport: 'auto', rigTool: 'outline', rigNotes: null, steps: null, storeNote: '' };
+const S = { profiles: [], cur: 2, scenes: AS.SCENES.map(AS.cleanScene), scene: 0, format: '16:9', tab: 'direct', playing: false, animOn: false, anim: null, animJSON: null, animNotes: [], t: 0, speed: 1, dirty: true, sel: null, selPt: -1, view: { z: 1, x: 0, y: 0 }, ideas: null, busy: false, actions: [], session: [], tlLoop: false, tlSel: null, tlScroll: 0, cast: null, sounds: [], chan: [{ mute: false, clips: [] }, { mute: false, clips: [] }], sndChan: 0, act: { list: null, id: null }, profileName: 'My profile', sheet: { desc: '', type: 'medium', style: 'flat', tail: false, keyed: false, prompt: '', shot: null }, sheetImport: 'auto', rigTool: 'outline', sheets: [], bg: { desc: '', style: 'storybook', status: '', bad: false }, rigNotes: null, steps: null, storeNote: '' };
 const cv = $('stage'), ctx = cv.getContext('2d'), layer = document.createElement('canvas'), lctx = layer.getContext('2d');
 let dpr = 1, lastSol = null, lastXf = null, drag = null, toastT = 0;
 const cur = () => S.profiles[S.cur], curRig = () => cur().rig;
@@ -89,9 +89,9 @@ function legacyTimeline(d) { const tl = cleanTimeline(d.timeline); if (!tl.lengt
 function packProfile(p) { return { id: p.id, name: p.rig.name, rig: AS.rawRig(p.rig), pose: p.pose, animations: [], chat: p.chat.slice(-24), scene: p.scene, timeline: p.timeline, bubbles: p.bubbles, tlStart: p.tlStart, kf: p.kf, place: p.place }; }
 function store() {
   try { sessionStorage.setItem(KEY + '.session', JSON.stringify(S.session.map(a => ({ id: a.id, title: a.title, json: a.json, savedId: a.savedId })))); } catch (e) { }
-  const data = { v: 2, sounds: packSounds(), soundChannels: S.chan, actions: S.actions, tlLoop: S.tlLoop, profileName: S.profileName, profiles: S.profiles.map(packProfile), scenes: S.scenes.slice(AS.SCENES.length), settings: { format: S.format, scene: S.scene, cur: S.cur } };
+  const data = { v: 2, sheets: S.sheets, sounds: packSounds(), soundChannels: S.chan, actions: S.actions, tlLoop: S.tlLoop, profileName: S.profileName, profiles: S.profiles.map(packProfile), scenes: S.scenes.slice(AS.SCENES.length), settings: { format: S.format, scene: S.scene, cur: S.cur } };
   try { localStorage.setItem(KEY, JSON.stringify(data)); S.storeNote = ''; }
-  catch (e0) { try { data.sounds = data.sounds.map(s => Object.assign({}, s, { data: undefined })); localStorage.setItem(KEY, JSON.stringify(data)); S.storeNote = 'Sound files are too large for this browser\u2019s storage. Save a profile file to keep them.'; return; } catch (e1) { }
+  catch (e0) { try { data.sounds = data.sounds.map(s => Object.assign({}, s, { data: undefined })); data.sheets = []; localStorage.setItem(KEY, JSON.stringify(data)); S.storeNote = 'Sounds and painted parts sheets are too large for this browser\u2019s storage. Save a profile file to keep them.'; return; } catch (e1) { }
     try { data.profiles = data.profiles.filter(p => !p.rig.image && !p.rig.sheet); data.scenes = data.scenes.map(sc => sc.image ? Object.assign({}, sc, { image: undefined, img: undefined }) : sc); localStorage.setItem(KEY, JSON.stringify(data)); S.storeNote = 'Imported pictures are too large for this browser’s storage. Save a file to keep them.'; } catch (e2) { S.storeNote = 'This view cannot keep data between visits. Save a file to keep your work.'; } }
 }
 function loadImg(src) { return new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('The picture could not be read.')); i.src = src; }); }
@@ -106,7 +106,7 @@ async function unpackProfile(o) {
   return p;
 }
 function builtins() { return AS.CAST.map((spec, i) => { const rig = AS.buildCharacter(spec); AS.validateRig(rig); return { id: 'builtin' + i, rig, pose: {}, animations: [], chat: [], scene: null, timeline: [], bubbles: [], tlStart: 0.5, place: { x: 0.5, lift: 0 }, kf: cleanKf(null) }; }); }
-function takeLists(d) { S.actions = (Array.isArray(d.actions) ? d.actions : []).map(cleanAction).filter(Boolean).map(a => ({ id: a.id, title: a.title, json: a.json })); S.tlLoop = !!(d.tlLoop || d.timelineLoop); takeSounds(d); if (d.profileName || d.name) S.profileName = String(d.profileName || d.name).slice(0, 40); legacyTimeline(d); }
+function takeLists(d) { S.actions = (Array.isArray(d.actions) ? d.actions : []).map(cleanAction).filter(Boolean).map(a => ({ id: a.id, title: a.title, json: a.json })); S.tlLoop = !!(d.tlLoop || d.timelineLoop); takeSounds(d); S.sheets = (Array.isArray(d.sheets) ? d.sheets : []).filter(x => x && typeof x.data === 'string' && /^data:image\/(png|jpeg|webp);base64,/.test(x.data)).slice(0, 12).map(x => ({ id: String(x.id || aid()), name: String(x.name || 'Parts sheet').slice(0, 40), data: x.data })); if (d.profileName || d.name) S.profileName = String(d.profileName || d.name).slice(0, 40); legacyTimeline(d); }
 async function restore() {
   let d = null, ok = false; try { d = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { }
   if (d && Array.isArray(d.profiles) && d.profiles.length) { try { const ps = []; for (const o of d.profiles) ps.push(await unpackProfile(o)); S.profiles = ps; (d.scenes || []).forEach(s => S.scenes.push(AS.cleanScene(s))); const st = d.settings || {}; if (FORMATS[st.format]) S.format = st.format; S.scene = AS.clamp(st.scene | 0, 0, S.scenes.length - 1); S.cur = AS.clamp(st.cur | 0, 0, ps.length - 1); takeLists(d); ok = true; } catch (e) { } }
@@ -393,10 +393,10 @@ function spicyExplain(e) {
     : code === 'no_image' ? 'Spicy finished without a picture. Try again.' : 'Try again.';
   return `${msg ? msg + ' ' : ''}[${code}] ${tip}`;
 }
-async function spicyPaint(prompt, token) {
+async function spicyPaint(prompt, token, width, height) {
   const auth = token ? { Authorization: 'Bearer ' + token } : {}, call = async (url, opt) => { let r; try { r = await fetch(url, opt); } catch (e) { throw { code: 'blocked', message: '' }; } if (!r.ok) { let t = ''; try { t = (await r.text()).slice(0, 200); } catch (e) { } throw { code: 'http_' + r.status, message: t }; } return r; };
-  /* parts sheets always go to Spicy as a 9:16 portrait */
-  const body = { prompt, width: 720, height: 1280, seed: -1, steps: 8, cfg: 1, sampler_name: 'Euler', enable_lora: false, lora_name: 'krea2_darkbrush.safetensors', lora_strength: 0.8, trigger_word: '', prompt_enhance: false, thinking: false, max_tokens: 512 };
+  /* parts sheets always go to Spicy as a 9:16 portrait; backgrounds match the stage format */
+  const body = { prompt, width: width || 720, height: height || 1280, seed: -1, steps: 8, cfg: 1, sampler_name: 'Euler', enable_lora: false, lora_name: 'krea2_darkbrush.safetensors', lora_strength: 0.8, trigger_word: '', prompt_enhance: false, thinking: false, max_tokens: 512 };
   const start = await (await call(`${SPICY.base}/gradio_api/call/v2/${SPICY.endpoint}`, { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, auth), body: JSON.stringify(body) })).json();
   if (!start || !start.event_id) throw { code: 'no_event', message: 'Spicy did not return a job id.' };
   const stream = await (await call(`${SPICY.base}/gradio_api/call/${SPICY.endpoint}/${start.event_id}`, { headers: auth })).text();
@@ -410,9 +410,23 @@ async function paintWithSpicy() {
   if (S.busy) return; const sh = S.sheet; sh.keyed = true; sh.prompt = AS.sheetPrompt(sh.desc, sh.type, sh.tail, sh.style, true, true);
   S.busy = true; S.stepsFor = 'sheet'; S.steps = [{ t: 'Spicy is painting the parts sheet at 9:16 (this can take a minute)', state: 'on' }]; render();
   let blob = null;
-  try { blob = await spicyPaint(sh.prompt, hfToken()); if (!blob || !blob.size) throw { code: 'no_image', message: '' }; if (sh.shot) URL.revokeObjectURL(sh.shot); sh.shot = URL.createObjectURL(blob); }
+  try { blob = await spicyPaint(sh.prompt, hfToken()); if (!blob || !blob.size) throw { code: 'no_image', message: '' }; if (sh.shot) URL.revokeObjectURL(sh.shot); sh.shot = URL.createObjectURL(blob);
+    /* keep every painted sheet until it is deleted; it is saved with the profile */
+    const data = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(new Error('The picture could not be read.')); r.readAsDataURL(blob); }); if (typeof data === 'string' && /^data:image\//.test(data)) { S.sheets.unshift({ id: aid(), name: (sh.desc || 'Parts sheet').slice(0, 40), data }); S.sheets.length = Math.min(S.sheets.length, 12); } }
   catch (e) { S.steps[0].state = 'bad'; S.steps[0].extra = spicyExplain(e && e.code ? e : { code: 'error', message: (e && e.message) || String(e) }); S.busy = false; render(); return; }
   S.busy = false; await importSheet(blob);
+}
+const dataBlob = u => { const b = atob(u.slice(u.indexOf(',') + 1)), out = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) out[i] = b.charCodeAt(i); return new Blob([out], { type: (/^data:([^;]+)/.exec(u) || [])[1] || 'image/png' }); };
+/* Spicy sizes for each stage format, about one megapixel, sides in multiples of 16 */
+const SPICY_SIZE = { '16:9': [1280, 720], 'iPhone': [592, 1280], 'iPad': [1152, 864], 'Square': [1024, 1024] };
+async function paintBackground() {
+  if (S.busy) return; const bg = S.bg, size = SPICY_SIZE[S.format] || SPICY_SIZE['16:9'], look = (AS.STYLES.find(x => x[0] === bg.style) || AS.STYLES[0])[2];
+  const what = (bg.desc.trim().replace(/\s+/g, ' ').replace(/[.!?;:]+ /g, ', ').replace(/\.+$/, '')) || 'a sunny meadow with rolling hills';
+  const prompt = `A background scene for a 2D animation showing ${what}, a wide establishing view with clear open ground across the lower quarter of the picture for characters to stand on, all in ${look}, with no characters, people, animals, text, labels, logos or border, as a ${size[0] >= size[1] ? (size[0] === size[1] ? 'square' : 'wide ' + S.format) : 'tall ' + (S.format === 'iPhone' ? '9:19.5' : S.format)} image.`;
+  S.busy = true; bg.bad = false; bg.status = `Spicy is painting a ${size[0]} by ${size[1]} background for the ${S.format} format (this can take a minute)…`; render();
+  try { const blob = await spicyPaint(prompt, hfToken(), size[0], size[1]); if (!blob || !blob.size) throw { code: 'no_image', message: '' }; S.busy = false; await importBackground(blob, what.slice(0, 30)); bg.status = 'Painted for the ' + S.format + ' format and saved with your backgrounds.'; }
+  catch (e) { bg.bad = true; bg.status = spicyExplain(e && e.code ? e : { code: 'error', message: (e && e.message) || String(e) }); }
+  finally { S.busy = false; render(); }
 }
 async function importSheet(file) {
   if (!file || S.busy) return; S.busy = true;
@@ -450,7 +464,7 @@ async function selfCheck() {
   const msg = (n ? `Fixed ${n} piece${n > 1 ? 's' : ''}. ` : 'No faults found. ') + String(out.summary || '').slice(0, 200); S.rigNotes.unshift({ lvl: n ? 'fix' : 'ok', msg: 'Self-check: ' + msg }); return msg;
 }
 async function hydrateScenes() { for (const sc of S.scenes) if (sc.image && !sc.img) { try { sc.img = await loadImg(sc.image); S.dirty = true; } catch (e) { } } }
-async function importBackground(file) {
+async function importBackground(file, name) {
   if (!file) return;
   try {
     const url = URL.createObjectURL(file), img = await loadImg(url); URL.revokeObjectURL(url);
@@ -458,7 +472,7 @@ async function importBackground(file) {
     const g = c.getContext('2d'); g.fillStyle = '#ffffff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
     const d = g.getImageData(0, 0, c.width, c.height).data; let r = 0, gr = 0, b = 0, n = 0; for (let i = 0; i < d.length; i += 4 * 97) { r += d[i]; gr += d[i + 1]; b += d[i + 2]; n++; }
     const hx = v => Math.round(v / n * 0.4 + 255 * 0.6).toString(16).padStart(2, '0');
-    const sc = AS.cleanScene({ name: String(file.name || '').replace(/\.[^.]+$/, '').slice(0, 30) || 'Imported picture', image: c.toDataURL('image/jpeg', 0.86), light: '#' + hx(r) + hx(gr) + hx(b) }); sc.img = c;
+    const sc = AS.cleanScene({ name: String(name || file.name || '').replace(/\.[^.]+$/, '').slice(0, 30) || 'Imported picture', image: c.toDataURL('image/jpeg', 0.86), light: '#' + hx(r) + hx(gr) + hx(b) }); sc.img = c;
     S.scenes.push(sc); S.scene = cur().scene = S.scenes.length - 1; S.dirty = true; store(); render(); toast(`"${sc.name}" is the background. It is cropped to fill each format.` + (S.storeNote ? ' ' + S.storeNote : ''));
   } catch (e) { toast('Could not import the picture: ' + (e.message || e)); }
 }
@@ -473,7 +487,7 @@ async function writeScene() {
 function fileJSON(one) {
   const assets = {}, profiles = (one ? [one] : S.profiles).map(p => { const o = packProfile(p); if (o.rig.image) { assets[p.id] = o.rig.image; o.rig.image = 'asset:' + p.id; } return { id: o.id, name: o.name, rig: o.rig, pose: o.pose, placement: { x: 0.5, scale: 1 }, animations: [], timeline: o.timeline, bubbles: o.bubbles, tlStart: o.tlStart, kf: o.kf, place: o.place, environment: one ? null : o.scene, background: one && p.scene !== null && p.scene >= AS.SCENES.length ? S.scenes[p.scene] : undefined, chat: one ? [] : o.chat }; });
   const out = { format: 'animation-studio', version: 2, kind: one ? 'character' : 'profile', name: one ? one.rig.name : S.profileName, app: VERSION, saved: new Date().toISOString(), profiles, assets };
-  if (!one) { const acts = S.actions.map(a => ({ id: a.id, title: a.title, json: a.json })); for (const a of S.session) if (!isSaved(a)) acts.push({ id: a.id, title: a.title, json: a.json }); Object.assign(out, { actions: acts, timelineLoop: S.tlLoop, sounds: packSounds(), soundChannels: S.chan, backgrounds: S.scenes.slice(AS.SCENES.length), settings: { format: S.format, scene: S.scene, cur: S.cur } }); }
+  if (!one) { const acts = S.actions.map(a => ({ id: a.id, title: a.title, json: a.json })); for (const a of S.session) if (!isSaved(a)) acts.push({ id: a.id, title: a.title, json: a.json }); Object.assign(out, { actions: acts, timelineLoop: S.tlLoop, sheets: S.sheets, sounds: packSounds(), soundChannels: S.chan, backgrounds: S.scenes.slice(AS.SCENES.length), settings: { format: S.format, scene: S.scene, cur: S.cur } }); }
   return JSON.stringify(out);
 }
 async function saveOut(filename, data) {
@@ -532,7 +546,7 @@ function panelSheet() {
     el('label', { class: 'check' }, el('input', { type: 'checkbox', id: 'sheetKey', checked: sh.keyed, onchange: e => { sh.keyed = e.target.checked; sh.prompt = ''; render(); } }), ' Flat green background, for models that cannot paint transparency'),
     el('div', { class: 'row' }, btn('Paint with Spicy and rig it', paintWithSpicy, { class: 'primary', disabled: S.busy }), el('span', { class: 'mute', text: 'Calls your Spicy-krea2 Space directly, always at 9:16. It paints on flat green, and the app removes the green.' })),
     el('label', { for: 'hfTok', text: 'Hugging Face token (optional; kept only in this browser, never in saved files)' }), el('input', { type: 'password', id: 'hfTok', autocomplete: 'off', value: hfToken(), placeholder: 'hf_\u2026', onchange: e => hfToken(e.target.value.trim()) }),
-    sh.shot ? el('img', { src: sh.shot, alt: 'The parts sheet Spicy painted', style: 'max-width:220px;width:100%;border:1px solid var(--line);border-radius:8px;display:block;margin:8px 0' }) : null,
+    S.sheets.length ? [el('h3', { text: 'Sheets Spicy painted' }), el('p', { class: 'mute', text: 'Kept until you delete them, and saved with your profile.' }), S.sheets.map(x => el('div', { class: 'arow' }, el('img', { src: x.data, alt: '', style: 'width:44px;height:78px;object-fit:cover;border:1px solid var(--line);border-radius:4px' }), el('span', { class: 'grow', text: x.name }), btn('Rig again', () => importSheet(dataBlob(x.data)), { disabled: S.busy }), btn('Save picture', () => saveOut(slug(x.name) + '-parts-sheet.png', dataBlob(x.data))), btn('Delete', () => { S.sheets.splice(S.sheets.indexOf(x), 1); store(); render(); })))] : null,
     el('div', { class: 'row' }, btn('Write the prompt only', () => { sh.prompt = AS.sheetPrompt(sh.desc, sh.type, sh.tail, sh.style, sh.keyed); render(); }), sh.prompt ? btn('Copy prompt', () => copy(sh.prompt)) : null),
     sh.prompt ? [el('pre', { class: 'wrap', text: sh.prompt }), el('p', { class: 'mute', text: `Paste this into your image model. It asks for ${T.n + (sh.tail ? 1 : 0)} separate pieces on a ${sh.keyed ? 'flat green' : 'transparent'} background, as a tall 9:16 image. Set your image model to 9:16 as well.` })] : null,
     el('h3', { text: '2. Import the parts sheet' }),
@@ -642,6 +656,12 @@ function panelPose() {
 function panelScene() {
   return [el('h2', { text: 'Format' }), el('div', { class: 'row' }, Object.keys(FORMATS).map(f => btn(f, () => { S.format = f; resize(); store(); render(); }, { 'aria-pressed': String(f === S.format) }))),
     el('h2', { text: 'Background' }), el('div', { class: 'row' }, S.scenes.map((s, i) => btn(s.name, () => { S.scene = cur().scene = i; S.dirty = true; store(); render(); }, { 'aria-pressed': String(i === S.scene) }))),
+    el('h2', { text: 'Paint a background with Spicy' }),
+    el('label', { for: 'bgDesc', text: 'What should the background show?' }), el('input', { type: 'text', id: 'bgDesc', value: S.bg.desc, placeholder: 'a pine forest clearing at sunset', oninput: e => { S.bg.desc = e.target.value; } }),
+    el('label', { for: 'bgStyle', text: 'Which style?' }), el('select', { id: 'bgStyle', onchange: e => { S.bg.style = e.target.value; } }, AS.STYLES.map(x => el('option', { value: x[0], selected: x[0] === S.bg.style, text: x[1] }))),
+    el('div', { class: 'row' }, btn('Paint with Spicy', paintBackground, { class: 'primary', disabled: S.busy }), el('span', { class: 'mute', text: `Painted to fit the ${S.format} format picked above (${(SPICY_SIZE[S.format] || [])[0]} by ${(SPICY_SIZE[S.format] || [])[1]}). Uses the Hugging Face token from the Cast tab, if you set one.` })),
+    S.bg.status ? el('div', { class: 'note ' + (S.bg.bad ? 'warn' : S.busy ? 'fix' : 'ok'), text: S.bg.status }) : null,
+    el('p', { class: 'mute', text: 'Painted and imported backgrounds stay in the list above until you remove them, and are saved with your profile.' }),
     el('label', { for: 'bgFile', text: 'Import a picture as the background' }), el('input', { type: 'file', id: 'bgFile', accept: 'image/*', onchange: e => importBackground(e.target.files[0]) }),
     S.scene >= AS.SCENES.length ? el('div', { class: 'row' }, btn('Remove "' + S.scenes[S.scene].name + '"', () => removeScene(S.scene))) : null,
     el('div', { class: 'row' }, btn('Write ' + curRig().name + '’s world', writeScene, { class: 'ai', disabled: S.busy }), el('span', { class: 'mute', text: 'Painted once as shapes, so it fills all four formats.' }))];
@@ -682,8 +702,8 @@ function render() {
   const rig = curRig(), t = AS.tiers(rig); $('charName').textContent = rig.name; $('tierPill').textContent = tierText(rig); $('tierPill').className = 'pill t' + t.overall;
   const tabs = $('tabs'); tabs.replaceChildren(...TABS.map(([k, label]) => el('button', { type: 'button', role: 'tab', 'aria-selected': String(k === S.tab), text: label, onclick: () => setTab(k) })));
   const keep = document.activeElement && document.activeElement.id, val = keep && $(keep) && $(keep).value, sc = $('panel').scrollTop;
-  $('panel').replaceChildren(...[({ cast: panelCast, direct: panelDirect, timeline: panelTimeline, pose: panelPose, scene: panelScene, rig: panelRig, file: panelFile })[S.tab]()].flat(3).filter(Boolean));
-  $('panel').scrollTop = sc; if ($('tscroll')) $('tscroll').scrollLeft = S.tlScroll; if (keep && $(keep) && (keep === 'say' || keep === 'desc' || keep === 'sheetDesc' || keep === 'rigSay' || keep === 'kfName' || keep === 'bubText') && !$(keep).disabled) { $(keep).value = val || ''; $(keep).focus(); }
+  $('panel').replaceChildren(...[({ cast: panelCast, direct: panelDirect, timeline: panelTimeline, pose: panelPose, scene: panelScene, rig: panelRig, file: panelFile })[S.tab]()].flat(Infinity).filter(Boolean));
+  $('panel').scrollTop = sc; if ($('tscroll')) $('tscroll').scrollLeft = S.tlScroll; if (keep && $(keep) && (keep === 'say' || keep === 'desc' || keep === 'sheetDesc' || keep === 'rigSay' || keep === 'kfName' || keep === 'bubText' || keep === 'bgDesc') && !$(keep).disabled) { $(keep).value = val || ''; $(keep).focus(); }
 }
 function setTab(k) { const was = S.tab; S.tab = k; document.body.classList.toggle('rig', k === 'rig'); if (k === 'rig') { S.playing = false; syncTransport(); if (!S.rigNotes) S.rigNotes = AS.validateRig(curRig()); } if (k === 'pose' && S.animOn) { S.playing = false; syncTransport(); } if (k === 'timeline' && hasTL() && S.act.list !== 'timeline') seekTL(0); render(); $('panel').scrollTop = 0; if ((was === 'rig') !== (k === 'rig')) requestAnimationFrame(resize); S.dirty = true; }
 
