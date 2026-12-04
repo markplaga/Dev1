@@ -209,6 +209,26 @@ function snapTargets(rig, p) {
   for (const q of rig.pieces) { if (mine.includes(q)) continue; out.push(q.pivot.slice()); const e = pieceEnds(q); if (e.long) out.push(e.a, e.b); else for (const v of convexHull(q.hull.map(a => [a[0], a[1]]))) out.push(insetPoint(q, v, edgeInset(q))); }
   return out;
 }
+/* Copy a piece with everything attached to it. The copy hangs from the same parent and sits a little to one side. */
+function duplicatePiece(rig, p) {
+  if (!p || p === rig.root) return null; const list = descendants(rig, p), map = {}, taken = new Set(rig.pieces.map(q => q.id));
+  const fresh = id => { const base = id.replace(/_copy\d*$/, ''); let n = base + '_copy', i = 2; while (taken.has(n)) n = base + '_copy' + (i++); taken.add(n); return n; };
+  const made = list.map(q => { const c = {}; for (const k of ['role', 'side', 'layer', 'z', 'clip', 'manual', 'notes', 'tex', 'tw', 'th', 'tx', 'ty', 'jointSet']) if (q[k] !== undefined) c[k] = q[k]; c.id = map[q.id] = fresh(q.id); c.pivot = q.pivot.slice(); c.outline = q.outline.map(a => a.slice()); c.range = q.range.slice(); c.shapes = JSON.parse(JSON.stringify(q.shapes || [])); if (q.target && q !== p) c.target = q.target.slice(); if (q.sprite) c.sprite = Object.assign({}, q.sprite); return [c, q]; });
+  for (const [c, q] of made) { c.parent = q === p ? p.parent : map[q.parent]; rig.pieces.push(c); }
+  prepRig(rig); const root = rig.byId[map[p.id]]; movePiece(rig, root, 30, 30); prepRig(rig); return root;
+}
+function mirrorShape(s, ax) { const m = x => 2 * ax - x; if (s.t === 'e') { s.cx = m(s.cx); s.rot = -(s.rot || 0); } else if (s.t === 'c') s.cx = m(s.cx); else if (s.t === 'r') s.x = m(s.x) - s.w; else if (s.t === 'k') { s.x1 = m(s.x1); s.x2 = m(s.x2); } else if (s.pts) s.pts = s.pts.map(p => [m(p[0]), p[1]]); }
+/* Flip a piece, with everything attached to it, left to right about the vertical line x = ax. With swap it becomes the opposite-side piece: left and right labels, turning ranges and names change over. */
+function mirrorPiece(rig, p, ax, swap) {
+  const list = descendants(rig, p), m = a => [2 * ax - a[0], a[1]];
+  for (const q of list) {
+    const same = q.hull === q.outline; q.pivot = m(q.pivot); q.outline = q.outline.map(m); q.hull = same ? q.outline : q.hull.map(m); (q.shapes || []).forEach(s => mirrorShape(s, ax));
+    if (q.target && (q !== p || swap)) q.target = m(q.target); if (typeof q.tx === 'number') q.tx = 2 * ax - (q.tx + q.tw);
+    if (swap && q !== rig.root) { q.side = q.side === 'left' ? 'right' : q.side === 'right' ? 'left' : q.side; q.range = [-q.range[1], -q.range[0]]; }
+  }
+  if (swap) for (const q of list) { const nid = q.id.replace(/_copy\d*$/, '').replace(/(^|_)(left|right|l|r)(?=_|$)/, (all, a, b) => a + ({ l: 'r', r: 'l', left: 'right', right: 'left' })[b]); if (nid !== q.id && !rig.pieces.some(x => x.id === nid)) { for (const k of rig.pieces) if (k.parent === q.id) k.parent = nid; q.id = nid; } }
+  prepRig(rig); return list;
+}
 function removePiece(rig, p) { if (p === rig.root) return false; for (const q of rig.pieces) if (q.parent === p.id) q.parent = p.parent; rig.pieces.splice(rig.pieces.indexOf(p), 1); prepRig(rig); return true; }
 function relayer(rig) { const by = {}; rig.pieces.forEach(p => { by[p.id] = p; }); for (const p of rig.pieces) { let d = 0, q = p; while (q.parent && by[q.parent] && d < 20) { q = by[q.parent]; d++; } p.layer = p.role === 'extra' ? 1 : p.role === 'neck' ? 5 : p.role === 'head' ? 6 : Math.max(1, 4 - d); p.z = p.layer - d * 0.001; } rig.sheetLayers = 3; }
 function rigEditPrompt(rig, text) {
@@ -643,6 +663,6 @@ function assembleSheet(cls, type, name) {
   return { name: String(name || 'Sheet character').slice(0, 40), notes: `${SHEET[type].label} parts-sheet rig.`, sheet: true, sheetLayers: 3, sheetType: type, pieces: P.map(p => { const o = G([p.comp.x0, p.comp.y0], p.d); return { id: p.id, parent: p.parent, role: p.role, side: p.side, layer: p.layer, z: p.layer - p.depth * 0.001, pivot: G(p.pivot, Z), outline: p.comp.hull.map(q => G(q, p.d).map(Math.round)), tx: o[0], ty: o[1], tw: p.comp.w * s, th: p.comp.h * s, comp: p.comp, shapes: [] }; }) };
 }
 
-return { REST_Y, CHAR_H, FLOOR_Y, RANGE, ROLES, clamp, lerp, sgn, defaultRange, mul, apply, rotAbout, bbox, centroid, polyArea, path, drawShape, cleanShape, prepRig, rawRig, tiers, validateRig, sanitizeRig, rigSpec, solve, lowOf, finalize, compile, decompile, sampleTrack, poseAt, fullPose, retarget, bandFor, peaks, checkAnimation, template, matchTemplate, tweak, matchTweak, concat, TPL, directorPrompt, revisePrompt, designPrompt, scenePrompt, rigPrompt, checkPrompt, buildCharacter, CAST, SCENES, convexHull, targetOf, VIEWS, sheetPrompts, movePiece, descendants, pieceEnds, attachPiece, assembleRig, snapTargets, removePiece, relayer, rigEditPrompt, applyRigOps, STYLES, SHEET, sheetSlots, sheetType, sheetPrompt, sheetLabelPrompt, classifySheet, assembleSheet, cleanScene, drawScene };
+return { REST_Y, CHAR_H, FLOOR_Y, RANGE, ROLES, clamp, lerp, sgn, defaultRange, mul, apply, rotAbout, bbox, centroid, polyArea, path, drawShape, cleanShape, prepRig, rawRig, tiers, validateRig, sanitizeRig, rigSpec, solve, lowOf, finalize, compile, decompile, sampleTrack, poseAt, fullPose, retarget, bandFor, peaks, checkAnimation, template, matchTemplate, tweak, matchTweak, concat, TPL, directorPrompt, revisePrompt, designPrompt, scenePrompt, rigPrompt, checkPrompt, buildCharacter, CAST, SCENES, convexHull, duplicatePiece, mirrorPiece, targetOf, VIEWS, sheetPrompts, movePiece, descendants, pieceEnds, attachPiece, assembleRig, snapTargets, removePiece, relayer, rigEditPrompt, applyRigOps, STYLES, SHEET, sheetSlots, sheetType, sheetPrompt, sheetLabelPrompt, classifySheet, assembleSheet, cleanScene, drawScene };
 })();
 if (typeof module !== 'undefined') module.exports = AS;

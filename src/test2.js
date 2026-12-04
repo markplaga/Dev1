@@ -77,3 +77,13 @@ console.log(fail ? fail + ' FAILED' : 'ALL PASS');
   const t0 = lo.target; AS.attachPiece(rig, lo); const lt = lo.target.slice(); AS.movePiece(rig, arm, 30, 10); ok(Math.abs(lo.target[0] - lt[0] - 30) < 1e-6 && arm.target[0] === 420, 'child targets travel with the parent; own target stays');
   ok(AS.snapTargets(rig, lo)[0][0] === lo.target[0], 'own target is offered first'); AS.applyRigOps(rig, [{ op: 'target', id: 'head', x: 500, y: 300 }, { op: 'attach', id: 'head' }]); ok(rig.byId.head.pivot[1] === 300, 'target op');
   ok(JSON.stringify(AS.rawRig(rig)).includes('"target"'), 'saved'); console.log(fail ? fail + ' FAILED' : 'ALL PASS (targets)'); }
+{ // duplicate and mirror
+  const rig = AS.buildCharacter(AS.CAST[3]); AS.validateRig(rig); AS.removePiece(rig, rig.byId.arm_r_lo); AS.removePiece(rig, rig.byId.arm_r_up); const n0 = rig.pieces.length, src = rig.byId.arm_l_up, sp = src.pivot.slice();
+  const c = AS.duplicatePiece(rig, src); ok(rig.pieces.length === n0 + 2 && c.id === 'arm_l_up_copy' && rig.byId.arm_l_lo_copy.parent === 'arm_l_up_copy' && c.parent === 'body' && c.pivot[0] === sp[0] + 30, 'duplicate with children ' + c.id);
+  const cx = rig.root.pivot[0]; AS.movePiece(rig, c, -30, -30); AS.mirrorPiece(rig, c, cx, true);
+  ok(rig.byId.arm_r_up && rig.byId.arm_r_lo && rig.byId.arm_r_lo.parent === 'arm_r_up' && rig.byId.arm_r_up.side === 'right', 'renamed to the other side');
+  ok(Math.abs(rig.byId.arm_r_up.pivot[0] - (2 * cx - sp[0])) < 1e-6 && rig.byId.arm_r_lo.range[0] === -145, 'mirrored position');
+  const notes = AS.validateRig(rig), t = AS.tiers(rig); ok(t.arms === 2 && !notes.some(x => x.lvl === 'fix' || /Pairs/.test(x.msg)), 'mirrored arm validates: ' + notes.map(x => x.msg).join('|'));
+  const r = AS.checkAnimation(AS.template('wave'), rig), f = AS.fullPose(r.anim, rig, 1.2); ok(Math.abs(f.pose.arm_r_up) > 60, 'mirrored arm animates ' + f.pose.arm_r_up);
+  const b0 = AS.bbox(rig.byId.head.hull); AS.mirrorPiece(rig, rig.byId.head, (b0.x0 + b0.x1) / 2, false); const b1 = AS.bbox(rig.byId.head.hull); ok(Math.abs(b0.x0 - b1.x0) < 1e-6 && rig.byId.head.side === 'center', 'flip in place keeps position');
+  console.log(fail ? fail + ' FAILED' : 'ALL PASS (duplicate/mirror)'); }
