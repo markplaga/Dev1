@@ -12,7 +12,8 @@ Open `index.html`. It is the whole app in one file, so it can be served as-is fr
 - **Timeline:** one track per character, start positions, speech and thought bubbles, and multi-channel sound.
 - **Scenes:** built-in backgrounds, imported pictures, four stage formats, full screen.
 - **Saving:** character files, one profile file with everything, Save as to branch a profile under a new name, New profile to start clean (both offer to save first), and video recording.
-- **Activity log:** what you ask the app to do (buttons pressed, settings changed, files chosen, pieces dragged, what you tell the Director) is logged and saved inside the profile file. The app's replies are not logged.
+- **Activity log:** what you ask the app to do (buttons pressed, settings changed, files chosen, pieces dragged, what you tell the Director) is logged and saved inside the profile file. It also holds every prompt the app writes for an image model and a note for each picture Spicy sends back; other replies are not logged.
+- **Reference material:** pictures Spicy sends back are kept with the prompt that made them. A checkbox by Save profile chooses whether they go into the saved file.
 
 ## Where each feature works
 
