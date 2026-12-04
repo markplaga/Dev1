@@ -56,7 +56,7 @@ console.log(fail ? fail + ' FAILED' : 'ALL PASS');
 { // explode a rig, then pull it together
   for (const spec of [AS.CAST[3], AS.CAST[6], AS.CAST[0]]) {
     const rig = AS.buildCharacter(spec); AS.validateRig(rig); const c0 = AS.centroid(rig.root.hull);
-    for (const p of rig.order.slice().reverse()) { if (p === rig.root) continue; const c = AS.centroid(p.hull), L = Math.hypot(c[0] - c0[0], c[1] - c0[1]) || 1; AS.movePiece(rig, p, (c[0] - c0[0]) / L * 70, (c[1] - c0[1]) / L * 70); }
+    for (const p of rig.order.slice().reverse()) { if (p === rig.root) continue; const c = AS.centroid(p.hull), L = Math.hypot(c[0] - c0[0], c[1] - c0[1]) || 1; AS.movePiece(rig, p, (c[0] - c0[0]) / L * 140, (c[1] - c0[1]) / L * 140); } // 140: far enough that chunky limbs (plush bear) separate too
     AS.prepRig(rig); const gap = (a, b) => { const A = AS.bbox(a.hull), B = AS.bbox(b.hull); return Math.max(0, Math.max(A.x0 - B.x1, B.x0 - A.x1), Math.max(A.y0 - B.y1, B.y0 - A.y1)); };
     const before = rig.pieces.filter(p => p.parent).filter(p => gap(p, rig.byId[p.parent]) > 5).length;
     const n = AS.assembleRig(rig); let bad = 0; for (const p of rig.pieces) { if (!p.parent) continue; const par = rig.byId[p.parent], B = AS.bbox(par.hull); if (gap(p, par) > 0.5) bad++; if (p.pivot[0] < B.x0 - 1 || p.pivot[0] > B.x1 + 1 || p.pivot[1] < B.y0 - 1 || p.pivot[1] > B.y1 + 1) bad++; }

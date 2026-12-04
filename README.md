@@ -40,4 +40,4 @@ A Hugging Face token entered in the app is kept in that browser's storage only. 
 node src/test.js && node src/test2.js   # engine tests
 ```
 
-`src/test.js` has one check that is known to fail: it expects elbows to bend one way only, and they were later opened to both directions. `src/test2.js` has one that fails on its own setup for the plush bear, not on the feature.
+Both test files should end with every section passing.

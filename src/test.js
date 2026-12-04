@@ -28,7 +28,9 @@ let r = AS.checkAnimation({ title: 'x', duration: 2, loop: true, energy: 'expres
 console.log(r.notes.join(' '), 'fixed', r.fixedFrac.toFixed(2)); ok(r.fixedFrac > 0.25, 'revision trigger'); ok(/Closed/.test(r.notes.join()), 'loop close'); ok(!r.anim.tracks['tentacle.left'], 'drop');
 r = AS.checkAnimation({ duration: 2, energy: 'expressive', keyframes: [{ t: 0, pose: { 'shoulder.right': 0 } }, { t: 1, pose: { 'shoulder.right': -20 } }, { t: 2, pose: { 'shoulder.right': 0 } }] }, bear);
 ok(r.anim.scaled && Math.abs(r.anim.tracks['shoulder.right'][1].v) >= 111, 'scaled for clarity ' + JSON.stringify(r.anim.tracks['shoulder.right']));
-r = AS.checkAnimation({ duration: 1, loop: false, keyframes: [{ t: 0, pose: { 'elbow.right': 0 } }, { t: 1, pose: { 'elbow.right': 80 } }] }, rigs[3].r); ok(r.anim.tracks['elbow.right'][1].v === 0, 'wrong-sign elbow clamps straight');
+// knees are one-way: a wrong-sign bend clamps straight. Elbows turn both ways, so the same bend is kept.
+r = AS.checkAnimation({ duration: 1, loop: false, keyframes: [{ t: 0, pose: { 'knee.right': 0 } }, { t: 1, pose: { 'knee.right': -80 } }] }, rigs[3].r); ok(r.anim.tracks['knee.right'][1].v === 0, 'wrong-sign knee clamps straight');
+r = AS.checkAnimation({ duration: 1, loop: false, keyframes: [{ t: 0, pose: { 'elbow.right': 0 } }, { t: 1, pose: { 'elbow.right': 80 } }] }, rigs[3].r); ok(r.anim.tracks['elbow.right'][1].v === 80, 'elbow bends both ways');
 // hierarchy wins
 const k = AS.buildCharacter(AS.CAST[3]); k.pieces.find(p => p.id === 'arm_r_lo').role = 'knee'; const n = AS.validateRig(k); ok(k.byId.arm_r_lo.role === 'elbow' && n.some(x => x.lvl === 'fix'), 'hierarchy wins');
 // tiny hands downgrade
