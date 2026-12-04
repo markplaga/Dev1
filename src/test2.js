@@ -87,3 +87,10 @@ console.log(fail ? fail + ' FAILED' : 'ALL PASS');
   const r = AS.checkAnimation(AS.template('wave'), rig), f = AS.fullPose(r.anim, rig, 1.2); ok(Math.abs(f.pose.arm_r_up) > 60, 'mirrored arm animates ' + f.pose.arm_r_up);
   const b0 = AS.bbox(rig.byId.head.hull); AS.mirrorPiece(rig, rig.byId.head, (b0.x0 + b0.x1) / 2, false); const b1 = AS.bbox(rig.byId.head.hull); ok(Math.abs(b0.x0 - b1.x0) < 1e-6 && rig.byId.head.side === 'center', 'flip in place keeps position');
   console.log(fail ? fail + ' FAILED' : 'ALL PASS (duplicate/mirror)'); }
+// Hangs from: a hand left on the body moves onto the forearm and becomes a wrist
+{ const AS2 = require('./engine.js'); let bad = 0; const ok2 = (c, m) => { if (!c) { bad++; console.log('FAIL reparent', m); } };
+  for (const s of AS2.CAST) { const r = AS2.buildCharacter(s); AS2.validateRig(r); const hand = r.pieces.find(p => p.role === 'wrist'); if (!hand) continue;
+    const fore = hand.parent, side = hand.side; ok2(AS2.reparentPiece(r, hand, r.root.id), 'to root'); AS2.validateRig(r); ok2(hand.parent === r.root.id && hand.role !== 'wrist', r.name + ' on body is ' + hand.role);
+    ok2(AS2.reparentPiece(r, hand, fore), 'back'); AS2.validateRig(r); ok2(hand.parent === fore && hand.role === 'wrist' && hand.side === side, r.name + ' back on forearm is ' + hand.role + ' ' + hand.side);
+    ok2(!AS2.reparentPiece(r, r.byId[fore], hand.id), 'cannot hang a piece from its own child'); ok2(!AS2.reparentPiece(r, r.root, hand.id), 'root stays root'); ok2(!AS2.reparentPiece(r, hand, fore), 'same parent is no change'); }
+  console.log(bad ? bad + ' FAILED (reparent)' : 'ALL PASS (reparent)'); }
