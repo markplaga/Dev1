@@ -7,11 +7,12 @@ Open `index.html`. It is the whole app in one file, so it can be served as-is fr
 ## What it does
 
 - **Characters:** seven built-in characters across three joint tiers; describe a new one, import a whole picture, or import a parts sheet that is separated, recognized and rigged automatically.
-- **Rig view:** edit outlines, move pieces with snapping, move joints, pull pieces together, set layers.
+- **Rig view:** edit outlines, move pieces with snapping, move joints, pull pieces together, set layers, rename pieces, choose what each piece hangs from, add a piece from its own picture, and resize picture pieces.
 - **Motion:** built-in actions that refit to any skeleton, a plain-language Director, quick changes, and a pose-to-pose animator.
 - **Timeline:** one track per character, start positions, speech and thought bubbles, and multi-channel sound.
 - **Scenes:** built-in backgrounds, imported pictures, four stage formats, full screen.
-- **Saving:** character files, one profile file with everything, and video recording.
+- **Saving:** character files, one profile file with everything, Save as to branch a profile under a new name, New profile to start clean (both offer to save first), and video recording.
+- **Activity log:** what you ask the app to do (buttons pressed, settings changed, files chosen, pieces dragged, what you tell the Director) is logged and saved inside the profile file. The app's replies are not logged.
 
 ## Where each feature works
 
