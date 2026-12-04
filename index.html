@@ -674,7 +674,15 @@ const STYLES = [
   ['paper', 'Paper cut-out', 'a layered paper cut-out collage style with visible paper texture'],
   ['flat', 'Flat cartoon', 'a flat vector cartoon style with simple shapes and solid colours']
 ];
-function sheetPrompt(desc, type, tail, style, keyed, portrait) {
+const VIEWS = [
+  ['forward', 'Forward', 'seen from the front, with the character facing forward toward the viewer', 'each left piece mirroring its right piece'],
+  ['left', 'Left', 'seen from the side, with the character facing left toward the left edge of the image', 'each left piece matching its right piece in size and style'],
+  ['right', 'Right', 'seen from the side, with the character facing right toward the right edge of the image', 'each left piece matching its right piece in size and style'],
+  ['backward', 'Backward', 'seen from behind, with the character facing backward away from the viewer and showing its back', 'each left piece mirroring its right piece']
+];
+function sheetPrompts(desc, type, tail, style, keyed) { return VIEWS.map(v => sheetPrompt(desc, type, tail, style, keyed, v[0])); }
+function sheetPrompt(desc, type, tail, style, keyed, facing) {
+  const view = VIEWS.find(v => v[0] === facing) || VIEWS[0];
   const look = (STYLES.find(x => x[0] === style) || STYLES[STYLES.length - 1])[2];
   const T = SHEET[type], n = T.n + (tail ? 1 : 0), d = String(desc || '').trim().replace(/\.+$/, '') || 'a friendly cartoon character', who = d.replace(/\s+/g, ' ').replace(/[.!?;:]+ /g, ', ');
   /* every paired piece is named on its own as left or right; nothing is asked for as "two of" something.
@@ -684,7 +692,7 @@ function sheetPrompt(desc, type, tail, style, keyed, portrait) {
   const centre = type === 'simple' ? ['head with its neck attached', 'torso'] : ['head', 'neck', 'torso'], al = arm('left'), ar = arm('right'), ll = leg('left'), lr = leg('right');
   const pairs = []; al.forEach((p, i) => pairs.push(p, ar[i])); ll.forEach((p, i) => pairs.push(p, lr[i]));
   const list = centre.concat(pairs, tail ? ['tail'] : []).map(p => 'a ' + p).join(', '), col = a => a.map(p => 'the ' + p).join(', then ');
-  return `A character parts sheet for 2D cut-out puppet animation of ${who}, drawn taken apart into exactly ${n} separate pieces (${list}), front view with every piece upright and straight and laid out in the order of the anatomy, with ${col(centre)} in a centre column from top to bottom, ${col(ll)} in a column from top to bottom under the left half of the torso, ${col(lr)} in a column from top to bottom under the right half of the torso, ${col(al)} hanging straight down in a column at the far left of the image level with the torso, ${col(ar)} hanging straight down in a column at the far right of the image level with the torso${tail ? ', and the tail on its own in the top right corner beside the head' : ''}, every piece drawn whole including the area hidden at each joint so that each end that meets another piece finishes in a full rounded joint cap and the torso is complete with nothing attached, no piece touching or overlapping another and a clear empty gap around each one, ${keyed ? `as masked cut-outs on a solid flat fill of pure ${/green|lime|emerald|frog|lizard|dragon|plant|leaf/i.test(who) ? 'magenta (#FF00FF)' : 'chroma-key green (#00FF00)'} with no gradient, texture or shadow in the background` : 'on a transparent background (or one flat solid colour that appears nowhere on the character if transparency is not available)'}, all in ${look}, with the same line weight, colours and even lighting on every piece and each left piece mirroring its right piece, with no text, labels, numbers, arrows, guide lines, shadows, floor, border, scenery or assembled version of the character, as a tall 9:16 portrait image with the whole sheet fitting inside the frame and nothing cropped.`;
+  return `A character parts sheet ${view[2]}, for 2D cut-out puppet animation of ${who}, drawn taken apart into exactly ${n} separate pieces (${list}), every piece drawn ${view[2].split(',')[0]} and upright and straight and laid out in the order of the anatomy, with ${col(centre)} in a centre column from top to bottom, ${col(ll)} in a column from top to bottom under the left half of the torso, ${col(lr)} in a column from top to bottom under the right half of the torso, ${col(al)} hanging straight down in a column at the far left of the image level with the torso, ${col(ar)} hanging straight down in a column at the far right of the image level with the torso${tail ? ', and the tail on its own in the top right corner beside the head' : ''}, every piece drawn whole including the area hidden at each joint so that each end that meets another piece finishes in a full rounded joint cap and the torso is complete with nothing attached, no piece touching or overlapping another and a clear empty gap around each one, ${keyed ? `as masked cut-outs on a solid flat fill of pure ${/green|lime|emerald|frog|lizard|dragon|plant|leaf/i.test(who) ? 'magenta (#FF00FF)' : 'chroma-key green (#00FF00)'} with no gradient, texture or shadow in the background` : 'on a transparent background (or one flat solid colour that appears nowhere on the character if transparency is not available)'}, all in ${look}, with the same line weight, colours and even lighting on every piece and ${view[3]}, with no text, labels, numbers, arrows, guide lines, shadows, floor, border, scenery or assembled version of the character, as a tall 9:16 portrait image with the whole sheet fitting inside the frame and nothing cropped.`;
 }
 function sheetLabelPrompt(slots, n) { return `This picture is a parts sheet for a 2D cut-out puppet: ${n} separate body-part pieces, each inside a numbered box. Name every piece.\nAllowed names: ${slots.join(', ')}. A name ending in _l is the piece on the LEFT half of the picture, _r the one on the right half. Use each name at most once. Use "extra" for anything that is not one of these.\nReply with a single JSON object, nothing else: {"labels":{"1":"head","2":"torso"}}`; }
 /* Recognize pieces from the sheet layout: centre column, arm columns outside, leg columns inside, each read top to bottom. */
@@ -727,7 +735,7 @@ function assembleSheet(cls, type, name) {
   return { name: String(name || 'Sheet character').slice(0, 40), notes: `${SHEET[type].label} parts-sheet rig.`, sheet: true, sheetLayers: 3, sheetType: type, pieces: P.map(p => { const o = G([p.comp.x0, p.comp.y0], p.d); return { id: p.id, parent: p.parent, role: p.role, side: p.side, layer: p.layer, z: p.layer - p.depth * 0.001, pivot: G(p.pivot, Z), outline: p.comp.hull.map(q => G(q, p.d).map(Math.round)), tx: o[0], ty: o[1], tw: p.comp.w * s, th: p.comp.h * s, comp: p.comp, shapes: [] }; }) };
 }
 
-return { REST_Y, CHAR_H, FLOOR_Y, RANGE, ROLES, clamp, lerp, sgn, defaultRange, mul, apply, rotAbout, bbox, centroid, polyArea, path, drawShape, cleanShape, prepRig, rawRig, tiers, validateRig, sanitizeRig, rigSpec, solve, lowOf, finalize, compile, decompile, sampleTrack, poseAt, fullPose, retarget, bandFor, peaks, checkAnimation, template, matchTemplate, tweak, matchTweak, concat, TPL, directorPrompt, revisePrompt, designPrompt, scenePrompt, rigPrompt, checkPrompt, buildCharacter, CAST, SCENES, convexHull, movePiece, descendants, pieceEnds, attachPiece, assembleRig, snapTargets, removePiece, relayer, rigEditPrompt, applyRigOps, STYLES, SHEET, sheetSlots, sheetType, sheetPrompt, sheetLabelPrompt, classifySheet, assembleSheet, cleanScene, drawScene };
+return { REST_Y, CHAR_H, FLOOR_Y, RANGE, ROLES, clamp, lerp, sgn, defaultRange, mul, apply, rotAbout, bbox, centroid, polyArea, path, drawShape, cleanShape, prepRig, rawRig, tiers, validateRig, sanitizeRig, rigSpec, solve, lowOf, finalize, compile, decompile, sampleTrack, poseAt, fullPose, retarget, bandFor, peaks, checkAnimation, template, matchTemplate, tweak, matchTweak, concat, TPL, directorPrompt, revisePrompt, designPrompt, scenePrompt, rigPrompt, checkPrompt, buildCharacter, CAST, SCENES, convexHull, VIEWS, sheetPrompts, movePiece, descendants, pieceEnds, attachPiece, assembleRig, snapTargets, removePiece, relayer, rigEditPrompt, applyRigOps, STYLES, SHEET, sheetSlots, sheetType, sheetPrompt, sheetLabelPrompt, classifySheet, assembleSheet, cleanScene, drawScene };
 })();
 if (typeof module !== 'undefined') module.exports = AS;
 
@@ -735,12 +743,12 @@ if (typeof module !== 'undefined') module.exports = AS;
 <script>
 (() => {
 'use strict';
-const VERSION = '2.5.0', KEY = 'animation-studio.v1', D2R = Math.PI / 180;
+const VERSION = '2.6.0', KEY = 'animation-studio.v1', D2R = Math.PI / 180;
 const $ = id => document.getElementById(id);
 const el = (tag, props, ...kids) => { const e = document.createElement(tag); for (const k in props || {}) { const v = props[k]; if (v === null || v === undefined || v === false) continue; if (k === 'class') e.className = v; else if (k === 'text') e.textContent = v; else if (k.slice(0, 2) === 'on') e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? '' : v); } kids.flat().forEach(c => { if (c !== null && c !== undefined && c !== false) e.append(c); }); return e; };
 const FORMATS = { '16:9': 16 / 9, 'iPhone': 9 / 19.5, 'iPad': 4 / 3, 'Square': 1 };
 const TABS = [['cast', 'Cast'], ['direct', 'Direct'], ['timeline', 'Timeline'], ['pose', 'Poses'], ['scene', 'Scene'], ['rig', 'Rig'], ['file', 'File']];
-const S = { profiles: [], cur: 2, scenes: AS.SCENES.map(AS.cleanScene), scene: 0, format: '16:9', tab: 'direct', playing: false, animOn: false, anim: null, animJSON: null, animNotes: [], t: 0, speed: 1, dirty: true, sel: null, selPt: -1, view: { z: 1, x: 0, y: 0 }, ideas: null, busy: false, actions: [], session: [], tlLoop: false, tlSel: null, tlScroll: 0, cast: null, sounds: [], chan: [{ mute: false, clips: [] }, { mute: false, clips: [] }], sndChan: 0, act: { list: null, id: null }, profileName: 'My profile', sheet: { desc: '', type: 'medium', style: 'flat', tail: false, keyed: false, prompt: '', shot: null }, sheetImport: 'auto', rigTool: 'outline', sheets: [], bg: { desc: '', style: 'storybook', status: '', bad: false }, rigNotes: null, steps: null, storeNote: '' };
+const S = { profiles: [], cur: 2, scenes: AS.SCENES.map(AS.cleanScene), scene: 0, format: '16:9', tab: 'direct', playing: false, animOn: false, anim: null, animJSON: null, animNotes: [], t: 0, speed: 1, dirty: true, sel: null, selPt: -1, view: { z: 1, x: 0, y: 0 }, ideas: null, busy: false, actions: [], session: [], tlLoop: false, tlSel: null, tlScroll: 0, cast: null, sounds: [], chan: [{ mute: false, clips: [] }, { mute: false, clips: [] }], sndChan: 0, act: { list: null, id: null }, profileName: 'My profile', sheet: { desc: '', type: 'medium', style: 'flat', tail: false, keyed: false, views: 'front', prompt: '', shot: null }, sheetImport: 'auto', rigTool: 'outline', sheets: [], bg: { desc: '', style: 'storybook', status: '', bad: false }, rigNotes: null, steps: null, storeNote: '' };
 const cv = $('stage'), ctx = cv.getContext('2d'), layer = document.createElement('canvas'), lctx = layer.getContext('2d');
 let dpr = 1, lastSol = null, lastXf = null, drag = null, toastT = 0;
 const cur = () => S.profiles[S.cur], curRig = () => cur().rig;
@@ -1128,26 +1136,57 @@ function spicyExplain(e) {
     : code === 'no_image' ? 'Spicy finished without a picture. Try again.' : 'Try again.';
   return `${msg ? msg + ' ' : ''}[${code}] ${tip}`;
 }
-async function spicyPaint(prompt, token, width, height) {
-  const auth = token ? { Authorization: 'Bearer ' + token } : {}, call = async (url, opt) => { let r; try { r = await fetch(url, opt); } catch (e) { throw { code: 'blocked', message: '' }; } if (!r.ok) { let t = ''; try { t = (await r.text()).slice(0, 200); } catch (e) { } throw { code: 'http_' + r.status, message: t }; } return r; };
-  /* parts sheets always go to Spicy as a 9:16 portrait; backgrounds match the stage format */
-  const body = { prompt, width: width || 720, height: height || 1280, seed: -1, steps: 8, cfg: 1, sampler_name: 'Euler', enable_lora: false, lora_name: 'krea2_darkbrush.safetensors', lora_strength: 0.8, trigger_word: '', prompt_enhance: false, thinking: false, max_tokens: 512 };
-  const start = await (await call(`${SPICY.base}/gradio_api/call/v2/${SPICY.endpoint}`, { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, auth), body: JSON.stringify(body) })).json();
+const SPICY_COMMON = { steps: 8, cfg: 1, sampler_name: 'Euler', enable_lora: false, lora_name: 'krea2_darkbrush.safetensors', lora_strength: 0.8, trigger_word: '', prompt_enhance: false, thinking: false, max_tokens: 512 };
+async function spicyFetch(url, opt) { let r; try { r = await fetch(url, opt); } catch (e) { throw { code: 'blocked', message: '' }; } if (!r.ok) { let t = ''; try { t = (await r.text()).slice(0, 200); } catch (e) { } throw { code: 'http_' + r.status, message: t }; } return r; }
+/* Start a job on the Space, wait for it, and return the result list. */
+async function spicyCall(endpoint, body, token) {
+  const auth = token ? { Authorization: 'Bearer ' + token } : {};
+  const start = await (await spicyFetch(`${SPICY.base}/gradio_api/call/v2/${endpoint}`, { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, auth), body: JSON.stringify(body) })).json();
   if (!start || !start.event_id) throw { code: 'no_event', message: 'Spicy did not return a job id.' };
-  const stream = await (await call(`${SPICY.base}/gradio_api/call/${SPICY.endpoint}/${start.event_id}`, { headers: auth })).text();
+  const stream = await (await spicyFetch(`${SPICY.base}/gradio_api/call/${endpoint}/${start.event_id}`, { headers: auth })).text();
   const err = /event:\s*error\s*\r?\ndata:\s*(.*)/.exec(stream), done = /event:\s*complete\s*\r?\ndata:\s*(.*)/.exec(stream);
   if (!done) throw { code: 'spicy_error', message: err ? String(err[1]).slice(0, 200) : 'The job ended without a result.' };
-  let out; try { out = JSON.parse(done[1]); } catch (e) { throw { code: 'no_image', message: 'The result could not be read.' }; } if (Array.isArray(out)) out = out[0];
-  const url = out && (out.url || (out.path ? `${SPICY.base}/gradio_api/file=${out.path}` : '')); if (!url || typeof url !== 'string') throw { code: 'no_image', message: '' };
-  return await (await call(url, /^data:/.test(url) ? {} : { headers: auth })).blob();
+  let out; try { out = JSON.parse(done[1]); } catch (e) { throw { code: 'no_image', message: 'The result could not be read.' }; } return Array.isArray(out) ? out : [out];
+}
+async function spicyImage(im, token) { const url = im && (im.url || (im.path ? `${SPICY.base}/gradio_api/file=${im.path}` : '')); if (!url || typeof url !== 'string') throw { code: 'no_image', message: '' }; return await (await spicyFetch(url, /^data:/.test(url) || !token ? {} : { headers: { Authorization: 'Bearer ' + token } })).blob(); }
+/* parts sheets always go to Spicy as a 9:16 portrait; backgrounds match the stage format */
+async function spicyPaint(prompt, token, width, height, seed) {
+  const out = await spicyCall(SPICY.endpoint, Object.assign({ prompt, width: width || 720, height: height || 1280, seed: seed === undefined ? -1 : seed }, SPICY_COMMON), token);
+  return await spicyImage(out[0], token);
+}
+/* Four views in one batch job: one prompt per paragraph, paragraphs separated by a blank line. Falls back to one job per view. */
+async function spicyFour(prompts, token) {
+  const seed = Math.floor(Math.random() * 2147483647);
+  try {
+    const out = await spicyCall('generate_batch', Object.assign({ prompt_file: null, pasted_prompts: prompts.join('\n\n'), images_per_prompt: 1, width: 720, height: 1280, seed }, SPICY_COMMON), token);
+    const gal = (Array.isArray(out[0]) ? out[0] : []).map(g => g && (g.image || g)).filter(g => g && (g.url || g.path));
+    if (gal.length === prompts.length) { const blobs = []; for (const g of gal) blobs.push(await spicyImage(g, token)); return blobs; }
+  } catch (e) { if (e && (e.code === 'blocked' || e.code === 'http_401' || e.code === 'http_403' || e.code === 'http_429')) throw e; }
+  const blobs = []; for (const p of prompts) blobs.push(await spicyPaint(p, token, 720, 1280, seed)); return blobs;
+}
+const blobData = blob => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(new Error('The picture could not be read.')); r.readAsDataURL(blob); });
+function keepSheet(name, data) { if (typeof data === 'string' && /^data:image\//.test(data)) { S.sheets.unshift({ id: aid(), name: String(name || 'Parts sheet').slice(0, 40), data }); S.sheets.length = Math.min(S.sheets.length, 12); } }
+async function paintFourViews() {
+  if (S.busy) return; const sh = S.sheet, base = (sh.desc.trim() || 'Character').slice(0, 30); sh.keyed = true; const prompts = AS.sheetPrompts(sh.desc, sh.type, sh.tail, sh.style, true); sh.prompt = prompts.join('\n\n');
+  S.busy = true; S.stepsFor = 'sheet'; S.steps = [{ t: 'Spicy is painting four parts sheets at 9:16 (this can take a few minutes)', state: 'on' }].concat(AS.VIEWS.map(v => ({ t: `${v[1]}: separate and rig as "${base}-${v[0]}"`, state: '' }))); render();
+  let blobs;
+  try { blobs = await spicyFour(prompts, hfToken()); if (!blobs || blobs.length !== 4 || blobs.some(b => !b || !b.size)) throw { code: 'no_image', message: 'Spicy did not return four pictures.' }; }
+  catch (e) { S.steps[0].state = 'bad'; S.steps[0].extra = spicyExplain(e && e.code ? e : { code: 'error', message: (e && e.message) || String(e) }); S.busy = false; render(); return; }
+  S.steps[0].state = 'done'; let made = 0;
+  for (let i = 3; i >= 0; i--) { try { keepSheet(`${base}-${AS.VIEWS[i][0]}`, await blobData(blobs[i])); } catch (e) { } }
+  for (let i = 0; i < 4; i++) {
+    S.steps[i + 1].state = 'on'; render(); const o = { sub: true, name: `${base}-${AS.VIEWS[i][0]}` };
+    try { await importSheet(blobs[i], o); S.steps[i + 1].state = 'done'; S.steps[i + 1].extra = o.summary; made++; } catch (e) { S.steps[i + 1].state = 'bad'; S.steps[i + 1].extra = explain(e); }
+  }
+  S.busy = false; if (made) { S.act = { list: 'builtin', id: 'idle' }; useAnim(AS.template('idle')); } store(); resize(); render();
 }
 async function paintWithSpicy() {
-  if (S.busy) return; const sh = S.sheet; sh.keyed = true; sh.prompt = AS.sheetPrompt(sh.desc, sh.type, sh.tail, sh.style, true, true);
+  if (S.busy) return; const sh = S.sheet; sh.keyed = true; sh.prompt = AS.sheetPrompt(sh.desc, sh.type, sh.tail, sh.style, true);
   S.busy = true; S.stepsFor = 'sheet'; S.steps = [{ t: 'Spicy is painting the parts sheet at 9:16 (this can take a minute)', state: 'on' }]; render();
   let blob = null;
   try { blob = await spicyPaint(sh.prompt, hfToken()); if (!blob || !blob.size) throw { code: 'no_image', message: '' }; if (sh.shot) URL.revokeObjectURL(sh.shot); sh.shot = URL.createObjectURL(blob);
     /* keep every painted sheet until it is deleted; it is saved with the profile */
-    const data = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(new Error('The picture could not be read.')); r.readAsDataURL(blob); }); if (typeof data === 'string' && /^data:image\//.test(data)) { S.sheets.unshift({ id: aid(), name: (sh.desc || 'Parts sheet').slice(0, 40), data }); S.sheets.length = Math.min(S.sheets.length, 12); } }
+    keepSheet(sh.desc || 'Parts sheet', await blobData(blob)); }
   catch (e) { S.steps[0].state = 'bad'; S.steps[0].extra = spicyExplain(e && e.code ? e : { code: 'error', message: (e && e.message) || String(e) }); S.busy = false; render(); return; }
   S.busy = false; await importSheet(blob);
 }
@@ -1163,26 +1202,26 @@ async function paintBackground() {
   catch (e) { bg.bad = true; bg.status = spicyExplain(e && e.code ? e : { code: 'error', message: (e && e.message) || String(e) }); }
   finally { S.busy = false; render(); }
 }
-async function importSheet(file) {
-  if (!file || S.busy) return; S.busy = true;
-  S.stepsFor = 'sheet'; S.steps = ['Cut out the background', 'Separate the pieces', 'Recognize each piece and the rig type', 'Bring the pieces together, rig and layer them', 'Validate the rig'].map(t => ({ t, state: '' })); setStep(0, 'on');
+async function importSheet(file, opt) {
+  opt = opt || {}; if (!file || (S.busy && !opt.sub)) return; S.busy = true; const step = opt.sub ? () => { } : setStep;
+  if (!opt.sub) S.stepsFor = 'sheet'; if (!opt.sub) S.steps = ['Cut out the background', 'Separate the pieces', 'Recognize each piece and the rig type', 'Bring the pieces together, rig and layer them', 'Validate the rig'].map(t => ({ t, state: '' })); step(0, 'on');
   try {
-    const url = URL.createObjectURL(file), img = await loadImg(url), cut = cutout(img); URL.revokeObjectURL(url); setStep(0, 'done'); setStep(1, 'on');
+    const url = URL.createObjectURL(file), img = await loadImg(url), cut = cutout(img); URL.revokeObjectURL(url); step(0, 'done'); step(1, 'on');
     const { comps, dropped } = labelPieces(cut.canvas), n = comps.length;
     if (n < 3) throw { code: 'too_few_pieces', message: `Only ${n} separate piece${n === 1 ? ' was' : 's were'} found. Pieces must not touch each other, and the background must be transparent or one flat colour.` };
-    setStep(1, 'done', `${n} pieces` + (dropped ? `, ${dropped} specks ignored` : '')); setStep(2, 'on');
+    step(1, 'done', `${n} pieces` + (dropped ? `, ${dropped} specks ignored` : '')); step(2, 'on');
     const ch = S.sheetImport, det = ch === 'auto' ? AS.sheetType(n) : { type: ch, tail: n > AS.SHEET[ch].n, exact: n === AS.SHEET[ch].n || n === AS.SHEET[ch].n + 1 };
     let cls = AS.classifySheet(comps, det.type, det.tail), by = 'their position on the sheet';
     if (await getSample()) { try { const c2 = await aiLabels(cut.canvas, comps, det); if (c2) { cls = c2; by = 'Claude'; } } catch (e) { } }
     const want = AS.SHEET[det.type].n + (det.tail ? 1 : 0);
-    setStep(2, 'done', `${AS.SHEET[det.type].label} rig${det.tail ? ' with a tail' : ''}; pieces named by ${by}` + (det.exact ? '' : `. ${n} pieces is not a standard count (6, 13 or 15, plus 1 for a tail), so the closest type was used`) + (cls.missing.length ? `. Missing: ${cls.missing.join(', ')}` : '') + (cls.extras.length ? `. ${cls.extras.length} piece${cls.extras.length > 1 ? 's' : ''} left out` : ''));
-    setStep(3, 'on'); const rig = AS.assembleSheet(cls, det.type, S.sheet.desc || 'Sheet character');
+    step(2, 'done', `${AS.SHEET[det.type].label} rig${det.tail ? ' with a tail' : ''}; pieces named by ${by}` + (det.exact ? '' : `. ${n} pieces is not a standard count (6, 13 or 15, plus 1 for a tail), so the closest type was used`) + (cls.missing.length ? `. Missing: ${cls.missing.join(', ')}` : '') + (cls.extras.length ? `. ${cls.extras.length} piece${cls.extras.length > 1 ? 's' : ''} left out` : ''));
+    step(3, 'on'); const rig = AS.assembleSheet(cls, det.type, opt.name || S.sheet.desc || 'Sheet character');
     for (const p of rig.pieces) { p.tex = p.comp.tex.toDataURL('image/png'); p.sprite = { c: p.comp.tex, x: p.tx, y: p.ty, w: p.tw, h: p.th }; delete p.comp; }
-    setStep(3, 'done', 'Back to front: 1 hands, feet and tail, 2 lower limbs, 3 upper limbs, 4 torso, 5 neck, 6 head'); setStep(4, 'on');
-    S.rigNotes = AS.validateRig(rig); addProfile(rig); const t = AS.tiers(rig); setStep(4, 'done', `${rig.pieces.length} of ${want} pieces rigged; arms Tier ${t.arms}, legs Tier ${t.legs}`);
+    step(3, 'done', 'Back to front: 1 hands, feet and tail, 2 lower limbs, 3 upper limbs, 4 torso, 5 neck, 6 head'); step(4, 'on');
+    S.rigNotes = AS.validateRig(rig); addProfile(rig); const t = AS.tiers(rig); opt.summary = `${AS.SHEET[det.type].label} rig, ${rig.pieces.length} of ${want} pieces` + (cls.missing.length ? `, missing ${cls.missing.join(', ')}` : ''); step(4, 'done', `${rig.pieces.length} of ${want} pieces rigged; arms Tier ${t.arms}, legs Tier ${t.legs}`);
     S.act = { list: 'builtin', id: 'idle' }; useAnim(AS.template('idle')); say('app', `${rig.name} is rigged from its parts sheet. Check the joints in the Rig tab, then tell the Director what to do.`); resize();
-  } catch (e) { const i = S.steps.findIndex(s => s.state === 'on'); setStep(i < 0 ? 0 : i, 'bad', explain(e)); }
-  finally { S.busy = false; store(); render(); }
+  } catch (e) { if (opt.sub) throw e; const i = S.steps.findIndex(s => s.state === 'on'); step(i < 0 ? 0 : i, 'bad', explain(e)); }
+  finally { if (!opt.sub) { S.busy = false; store(); render(); } }
 }
 async function selfCheck() {
   const rig = curRig(), ids = r => rig.pieces.filter(p => p.role === r), mk = f => { const o = {}; for (const p of rig.pieces) { const v = f(p); if (v) o[p.id] = v * AS.sgn(p.role, p.side); } return o; };
@@ -1278,12 +1317,13 @@ function panelSheet() {
     el('label', { for: 'sheetType', text: 'How many pieces make up the rig?' }), el('select', { id: 'sheetType', onchange: e => { sh.type = e.target.value; sh.prompt = ''; render(); } }, types.map(k => el('option', { value: k, selected: k === sh.type, text: `${AS.SHEET[k].label}: ${AS.SHEET[k].n} pieces` }))),
     el('p', { class: 'mute', text: T.parts }),
     el('label', { class: 'check' }, el('input', { type: 'checkbox', id: 'sheetTail', checked: sh.tail, onchange: e => { sh.tail = e.target.checked; sh.prompt = ''; render(); } }), ' This character has a tail (one more piece)'),
+    el('label', { text: 'Views' }), el('div', { class: 'row', style: 'margin-top:0' }, btn('Front facing', () => { sh.views = 'front'; sh.prompt = ''; render(); }, { 'aria-pressed': String(sh.views !== 'four') }), btn('Four views', () => { sh.views = 'four'; sh.prompt = ''; render(); }, { 'aria-pressed': String(sh.views === 'four') }), el('span', { class: 'mute', text: sh.views === 'four' ? 'Forward, left, right and backward. Makes four characters named ' + ((sh.desc.trim() || 'Character').slice(0, 30)) + '-forward, -left, -right and -backward.' : 'One sheet, one character.' })),
     el('label', { class: 'check' }, el('input', { type: 'checkbox', id: 'sheetKey', checked: sh.keyed, onchange: e => { sh.keyed = e.target.checked; sh.prompt = ''; render(); } }), ' Flat green background, for models that cannot paint transparency'),
-    el('div', { class: 'row' }, btn('Paint with Spicy and rig it', paintWithSpicy, { class: 'primary', disabled: S.busy }), el('span', { class: 'mute', text: 'Calls your Spicy-krea2 Space directly, always at 9:16. It paints on flat green, and the app removes the green.' })),
+    el('div', { class: 'row' }, btn(sh.views === 'four' ? 'Paint four views with Spicy and rig them' : 'Paint with Spicy and rig it', () => (sh.views === 'four' ? paintFourViews() : paintWithSpicy()), { class: 'primary', disabled: S.busy }), el('span', { class: 'mute', text: 'Calls your Spicy-krea2 Space directly, always at 9:16. It paints on flat green, and the app removes the green.' })),
     el('label', { for: 'hfTok', text: 'Hugging Face token (optional; kept only in this browser, never in saved files)' }), el('input', { type: 'password', id: 'hfTok', autocomplete: 'off', value: hfToken(), placeholder: 'hf_\u2026', onchange: e => hfToken(e.target.value.trim()) }),
     S.sheets.length ? [el('h3', { text: 'Sheets Spicy painted' }), el('p', { class: 'mute', text: 'Kept until you delete them, and saved with your profile.' }), S.sheets.map(x => el('div', { class: 'arow' }, el('img', { src: x.data, alt: '', style: 'width:44px;height:78px;object-fit:cover;border:1px solid var(--line);border-radius:4px' }), el('span', { class: 'grow', text: x.name }), btn('Rig again', () => importSheet(dataBlob(x.data)), { disabled: S.busy }), btn('Save picture', () => saveOut(slug(x.name) + '-parts-sheet.png', dataBlob(x.data))), btn('Delete', () => { S.sheets.splice(S.sheets.indexOf(x), 1); store(); render(); })))] : null,
-    el('div', { class: 'row' }, btn('Write the prompt only', () => { sh.prompt = AS.sheetPrompt(sh.desc, sh.type, sh.tail, sh.style, sh.keyed); render(); }), sh.prompt ? btn('Copy prompt', () => copy(sh.prompt)) : null),
-    sh.prompt ? [el('pre', { class: 'wrap', text: sh.prompt }), el('p', { class: 'mute', text: `Paste this into your image model. It asks for ${T.n + (sh.tail ? 1 : 0)} separate pieces on a ${sh.keyed ? 'flat green' : 'transparent'} background, as a tall 9:16 image. Set your image model to 9:16 as well.` })] : null,
+    el('div', { class: 'row' }, btn('Write the prompt only', () => { sh.prompt = sh.views === 'four' ? AS.sheetPrompts(sh.desc, sh.type, sh.tail, sh.style, sh.keyed).join('\n\n') : AS.sheetPrompt(sh.desc, sh.type, sh.tail, sh.style, sh.keyed); render(); }), sh.prompt ? btn('Copy prompt', () => copy(sh.prompt)) : null),
+    sh.prompt ? [el('pre', { class: 'wrap', text: sh.prompt }), el('p', { class: 'mute', text: (sh.views === 'four' ? 'Four prompts, one per view, separated by a blank line. ' : '') + `Paste this into your image model. It asks for ${T.n + (sh.tail ? 1 : 0)} separate pieces on a ${sh.keyed ? 'flat green' : 'transparent'} background, as a tall 9:16 image. Set your image model to 9:16 as well.` })] : null,
     el('h3', { text: '2. Import the parts sheet' }),
     el('label', { for: 'sheetAs', text: 'Rig type' }), el('select', { id: 'sheetAs', onchange: e => { S.sheetImport = e.target.value; } }, el('option', { value: 'auto', selected: S.sheetImport === 'auto', text: 'Work it out from the number of pieces' }), types.map(k => el('option', { value: k, selected: k === S.sheetImport, text: `Treat as ${AS.SHEET[k].label.toLowerCase()} (${AS.SHEET[k].n} pieces)` }))),
     el('input', { type: 'file', id: 'sheetFile', accept: 'image/*', 'aria-label': 'Parts sheet to import', style: 'margin-top:8px', onchange: e => importSheet(e.target.files[0]) }), S.stepsFor === 'sheet' ? stepsList() : null];
