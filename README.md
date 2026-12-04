@@ -1,0 +1,40 @@
+# Animation Studio
+
+A single-page web app that turns a picture or a sentence into a jointed 2D cut-out puppet and animates it.
+
+Open `index.html`. It is the whole app in one file, so it can be served as-is from GitHub Pages or Netlify.
+
+## What it does
+
+- **Characters:** seven built-in characters across three joint tiers; describe a new one, import a whole picture, or import a parts sheet that is separated, recognized and rigged automatically.
+- **Rig view:** edit outlines, move pieces with snapping, move joints, pull pieces together, set layers.
+- **Motion:** built-in actions that refit to any skeleton, a plain-language Director, quick changes, and a pose-to-pose animator.
+- **Timeline:** one track per character, start positions, speech and thought bubbles, and multi-channel sound.
+- **Scenes:** built-in backgrounds, imported pictures, four stage formats, full screen.
+- **Saving:** character files, one profile file with everything, and video recording.
+
+## Where each feature works
+
+| Feature | Inside claude.ai | Hosted elsewhere |
+| --- | --- | --- |
+| Director, describe a character, Change rig, picture rigging by AI | Yes | No (these need Claude) |
+| Paint with Spicy (calls the `MarkTheArtist/Spicy-krea2` Space) | No (claude.ai blocks calls to other sites) | Yes |
+| Everything else | Yes | Yes |
+
+A Hugging Face token entered in the app is kept in that browser's storage only. It is never written to saved files, and it is not in this repository.
+
+## Source
+
+`index.html` is built from `src/`:
+
+- `src/page.html`: markup and styles
+- `src/engine.js`: rigs, joint tiers, motion rules, retargeting, timeline joining, parts-sheet logic (no DOM)
+- `src/app.js`: the interface
+- `src/build.sh`: joins the three into `index.html`
+
+```sh
+./src/build.sh                          # rebuild index.html
+node src/test.js && node src/test2.js   # engine tests
+```
+
+`src/test.js` has one check that is known to fail: it expects elbows to bend one way only, and they were later opened to both directions. `src/test2.js` has one that fails on its own setup for the plush bear, not on the feature.

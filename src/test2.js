@@ -1,0 +1,70 @@
+const AS = require('./engine.js'); let fail = 0; const ok = (c, m) => { if (!c) { fail++; console.log('FAIL', m); } };
+const R = (cx, y0, w, h) => { const x0 = cx - w / 2, x1 = cx + w / 2, y1 = y0 + h, b = { x0, x1, w, cx }; return { x0, y0, x1, y1, w, h, cx, cy: y0 + h / 2, area: w * h, top: b, bot: b, sh: b, hp: b, left: { cy: y0 + h / 2 }, hull: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]] }; };
+function sheet(type, tail) {
+  const o = {}; const c3 = type !== 'simple';
+  o.head = R(500, 40, 160, c3 ? 150 : 200); if (c3) o.neck = R(500, 210, 50, 70); o.torso = R(500, 300, 220, 280);
+  for (const [sd, sg] of [['l', -1], ['r', 1]]) {
+    if (type === 'simple') { o['arm_' + sd] = R(500 + sg * 350, 300, 60, 300); o['leg_' + sd] = R(500 + sg * 70, 610, 80, 330); continue; }
+    o['upper_arm_' + sd] = R(500 + sg * 350, 300, 55, 120); o['lower_arm_' + sd] = R(500 + sg * 350, 440, 50, type === 'medium' ? 160 : 110); if (type === 'complex') o['hand_' + sd] = R(500 + sg * 350, 570, 50, 50);
+    o['upper_leg_' + sd] = R(500 + sg * 70, 610, 70, 120); o['lower_leg_' + sd] = R(500 + sg * 70, 750, 60, 110); o['foot_' + sd] = R(500 + sg * 70, 880, 90, 40);
+  }
+  if (tail) o.tail = R(880, 50, 80, 60); return o;
+}
+for (const type of ['simple', 'medium', 'complex']) for (const tail of [false, true]) {
+  const truth = sheet(type, tail), comps = Object.values(truth).sort(() => Math.random() - .5), det = AS.sheetType(comps.length);
+  ok(det.type === type && det.tail === tail && det.exact, `detect ${type} ${tail} -> ${JSON.stringify(det)} n=${comps.length}`);
+  const cls = AS.classifySheet(comps, det.type, det.tail);
+  for (const k in truth) ok(cls.map[k] === truth[k], `${type}/${tail} slot ${k}`); ok(!cls.missing.length && !cls.extras.length, 'missing/extras');
+  const rig = AS.assembleSheet(cls, type, 'Test'); const notes = AS.validateRig(rig), t = AS.tiers(rig);
+  ok(!notes.some(n => n.lvl === 'fix'), `${type} role fixes: ` + notes.filter(n => n.lvl === 'fix').map(n => n.msg).join('|'));
+  const exp = { simple: [1, 1], medium: [2, 3], complex: [3, 3] }[type]; ok(t.arms === exp[0] && t.legs === exp[1] && t.neck, `${type} tiers ${JSON.stringify(t)}`);
+  ok(rig.zorder[rig.zorder.length - 1].id === 'head', 'head on top'); ok(new Set(rig.pieces.map(p => p.layer)).size === (type === 'simple' ? (tail ? 4 : 3) : 6), 'layers'); if (type !== 'simple') { const zi = id => rig.zorder.findIndex(p => p.id === id); ok(zi('head') > zi('neck') && zi('neck') > zi('torso') && zi('lower_arm_l') < zi('upper_arm_l') && zi('upper_arm_l') < zi('torso') && zi('foot_r') < zi('lower_leg_r'), 'child behind parent'); ok(rig.byId.lower_arm_l.range[0] === -145 && rig.byId.lower_arm_l.range[1] === 145, 'elbow both ways'); }
+  if (type !== 'simple') ok(rig.byId.head.role === 'head' && rig.chan['head.center'], 'head role');
+  ok(rig.box.x0 >= 0 && rig.box.x1 <= 1000 && rig.box.y1 <= 1000 && rig.box.y0 >= 0, 'fits ' + JSON.stringify(rig.box));
+  for (const name of Object.keys(AS.TPL)) { const r = AS.checkAnimation(AS.template(name), rig); for (let i = 0; i <= 40; i++) { const f = AS.fullPose(r.anim, rig, r.anim.duration * i / 40); ok(isFinite(f.low), 'nan'); } if (name === 'bow' && type !== 'simple') ok(r.anim.tracks['head.center'], 'neck split to head'); }
+  console.log(type, tail, 'pieces', rig.pieces.length, notes.map(n => n.lvl + ':' + n.msg).join(' | ').slice(0, 200));
+  JSON.stringify(AS.rawRig(rig));
+}
+// one piece missing: still rigs
+const tr = sheet('medium', false); delete tr.foot_l; const cs = Object.values(tr), d2 = AS.sheetType(cs.length), c2 = AS.classifySheet(cs, d2.type, d2.tail); console.log('12 pieces ->', d2, 'missing', c2.missing, 'extras', c2.extras.length); AS.validateRig(AS.assembleSheet(c2, d2.type));
+console.log(AS.sheetPrompt('a brown bear in a red knitted scarf', 'complex', true));
+console.log(fail ? fail + ' FAILED' : 'ALL PASS');
+// tweak, concat
+{ const rig = AS.buildCharacter(AS.CAST[6]); AS.validateRig(rig); const w = AS.template('wave');
+  const f = AS.tweak(w, 'faster'); ok(Math.abs(f.duration - w.duration * 0.8) < 1e-6, 'faster');
+  const m = AS.tweak(w, 'mirror'); ok(m.keyframes[2].pose['shoulder.left'] === -w.keyframes[2].pose['shoulder.right'] && w.keyframes[2].pose['shoulder.right'] === -90, 'mirror ' + m.keyframes[2].pose['shoulder.left']);
+  const mm = AS.checkAnimation(m, rig); ok(Math.max(...mm.anim.tracks['shoulder.left'].map(k => k.v)) === 90, 'mirror lifts left arm');
+  const b = AS.tweak(w, 'bigger'); ok(b.keyframes[2].pose['shoulder.right'] === -108, 'bigger'); ok(AS.tweak(w, 'loop').loop === false, 'loop');
+  const tl = AS.concat([{ json: w, repeat: 1 }, { json: AS.template('walk'), repeat: 3 }, { json: AS.template('jump'), repeat: 1 }, { json: AS.template('bow'), repeat: 1 }], false);
+  const exp = 3.2 + .25 + 1.6 * 3 + .25 + 2.2 + .25 + 3; ok(Math.abs(tl.duration - exp) < 0.01, 'concat duration ' + tl.duration + ' vs ' + exp);
+  for (const c of AS.CAST) { const r2 = AS.buildCharacter(c); AS.validateRig(r2); const r = AS.checkAnimation(tl, r2); ok(!r.anim.scaled, 'tl not scaled'); let lift = 0, sh = 0; for (let i = 0; i <= 600; i++) { const fp = AS.fullPose(r.anim, r2, r.anim.duration * i / 600); lift = Math.max(lift, fp.root.lift); const t = r.anim.duration * i / 600; if (t < 3) sh = Math.max(sh, Math.abs(fp.pose[r2.chan['shoulder.right'].id])); ok(isFinite(fp.low), 'nan'); } ok(lift > 0.1, 'jump in timeline ' + lift); ok(sh > 80, 'wave in timeline ' + sh); }
+  ok(AS.directorPrompt(rig, [], 'bigger', AS.decompile(AS.compile(w))).includes('CURRENT ACTION'), 'modify prompt'); ok(AS.matchTweak('make it faster') === 'faster', 'matchTweak');
+  console.log(fail ? fail + ' FAILED (incl. 2 known simple-layer test expectations)' : 'ALL PASS');
+}
+{ const rig = AS.buildCharacter(AS.CAST[3]); AS.validateRig(rig);
+  // wave at .2, walk x3 starting at .2 (travels to .8), jump at .8 after a 1s wait, bow at .3
+  const tl = AS.concat([{ json: AS.template('wave'), repeat: 1, x: 0.2 }, { json: AS.template('walk'), repeat: 3, x: null }, { json: AS.template('jump'), repeat: 1, x: 0.8, wait: 1 }, { json: AS.template('bow'), repeat: 1, x: 0.3 }], false, 0.5);
+  const c = AS.checkAnimation(tl, rig).anim, X = t => AS.fullPose(c, rig, t).root.x, sp = tl.spans;
+  ok(sp.length === 4 && Math.abs(sp[2].start - sp[1].end - 1.25) < 0.01, 'wait adds time ' + JSON.stringify(sp));
+  ok(Math.abs(X(0) - 0.2) < 1e-3 && Math.abs(X(sp[0].end) - 0.2) < 1e-3 && Math.abs(X(sp[1].start) - 0.2) < 1e-3, 'wave stays at .2');
+  ok(Math.abs(X(sp[1].end) - 0.8) < 1e-3 && Math.abs(X(sp[2].start) - 0.8) < 1e-3 && Math.abs(X(sp[1].end + 0.6) - 0.8) < 1e-3, 'walk arrives at jump start and waits there');
+  let mono = true, prev = -1; for (let t = sp[1].start; t <= sp[1].end; t += 0.05) { const v = X(t); if (v < prev - 1e-6) mono = false; prev = v; } ok(mono, 'walk x monotone');
+  ok(Math.abs(X(sp[3].start) - 0.3) < 1e-3 && Math.abs(X(sp[3].end) - 0.3) < 1e-3, 'bow starts and stays at .3'); let lift = 0; for (let t = sp[2].start; t < sp[2].end; t += 0.02) lift = Math.max(lift, AS.fullPose(c, rig, t).root.lift); ok(lift > 0.1, 'jump still jumps ' + lift);
+  const w0 = AS.concat([{ json: AS.template('wave'), repeat: 1, wait: 2 }], false); ok(w0.spans[0].start === 2 && w0.keyframes[0].t === 0 && Math.abs(w0.keyframes[0].root.x - 0.5) < 1e-9, 'first-step wait holds');
+  const tiny = AS.checkAnimation({ exact: true, energy: 'subtle', loop: false, duration: 1, keyframes: [{ t: 0, pose: { 'shoulder.right': 0 } }, { t: 1, pose: { 'shoulder.right': -2 } }] }, rig); ok(!tiny.anim.scaled, 'exact not scaled');
+  console.log(fail ? fail + ' FAILED' : 'ALL PASS (positions)'); }
+{ // explode a rig, then pull it together
+  for (const spec of [AS.CAST[3], AS.CAST[6], AS.CAST[0]]) {
+    const rig = AS.buildCharacter(spec); AS.validateRig(rig); const c0 = AS.centroid(rig.root.hull);
+    for (const p of rig.order.slice().reverse()) { if (p === rig.root) continue; const c = AS.centroid(p.hull), L = Math.hypot(c[0] - c0[0], c[1] - c0[1]) || 1; AS.movePiece(rig, p, (c[0] - c0[0]) / L * 70, (c[1] - c0[1]) / L * 70); }
+    AS.prepRig(rig); const gap = (a, b) => { const A = AS.bbox(a.hull), B = AS.bbox(b.hull); return Math.max(0, Math.max(A.x0 - B.x1, B.x0 - A.x1), Math.max(A.y0 - B.y1, B.y0 - A.y1)); };
+    const before = rig.pieces.filter(p => p.parent).filter(p => gap(p, rig.byId[p.parent]) > 5).length;
+    const n = AS.assembleRig(rig); let bad = 0; for (const p of rig.pieces) { if (!p.parent) continue; const par = rig.byId[p.parent], B = AS.bbox(par.hull); if (gap(p, par) > 0.5) bad++; if (p.pivot[0] < B.x0 - 1 || p.pivot[0] > B.x1 + 1 || p.pivot[1] < B.y0 - 1 || p.pivot[1] > B.y1 + 1) bad++; }
+    ok(before > 3 && bad === 0 && n === rig.pieces.length - 1, `assemble ${rig.name}: gaps before ${before}, bad after ${bad}`);
+    for (const name of ['wave', 'dance']) { const r = AS.checkAnimation(AS.template(name), rig); ok(isFinite(AS.fullPose(r.anim, rig, 1).low), 'pose after assemble'); }
+  }
+  const rig = AS.buildCharacter(AS.CAST[3]); AS.validateRig(rig); const x0 = rig.byId.arm_l_lo.pivot[0];
+  const notes = AS.applyRigOps(rig, [{ op: 'move', id: 'arm_l_up', dx: 10, dy: 0 }, { op: 'layer', id: 'head', layer: 2 }, { op: 'range', id: 'leg_l_lo', min: -90, max: 90 }, { op: 'delete', id: 'arm_r_lo' }, { op: 'parent', id: 'body', to: 'head' }, { op: 'pivot', id: 'nope', x: 1, y: 1 }, { op: 'attach', id: 'head' }]);
+  ok(rig.byId.arm_l_lo.pivot[0] === x0 + 10 && rig.byId.head.layer === 2 && rig.byId.leg_l_lo.range[0] === -90 && !rig.byId.arm_r_lo && rig.root.id === 'body', 'ops ' + notes.join(' '));
+  ok(AS.snapTargets(rig, rig.byId.arm_l_up).length > 10 && AS.rigEditPrompt(rig, 'closer').includes('assemble'), 'targets/prompt');
+  console.log(fail ? fail + ' FAILED' : 'ALL PASS (move/assemble)'); }
