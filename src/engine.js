@@ -672,7 +672,8 @@ function sheetPrompt(desc, type, tail, style, keyed, facing) {
   const view = VIEWS.find(v => v[0] === facing) || VIEWS[0];
   const look = (STYLES.find(x => x[0] === style) || STYLES[STYLES.length - 1])[2];
   const d = String(desc || '').trim().replace(/\.+$/, '') || 'a friendly cartoon character', who = d.replace(/\s+/g, ' ').replace(/[.!?;:]+ /g, ', ');
-  const side = { forward: 'front view', left: 'side view facing left', right: 'side view facing right', backward: 'back view seen from behind' }[view[0]];
+  /* Spicy paints a front view unless the back is spelled out piece by piece, and a three-quarter view unless profile is */
+  const side = { forward: 'front view', left: 'in strict side profile facing the left edge of the picture, every piece turned sideways so it shows one eye, the side of the belly and the side of each limb', right: 'in strict side profile facing the right edge of the picture, every piece turned sideways so it shows one eye, the side of the belly and the side of each limb', backward: 'seen from directly behind, every piece showing its back: the back of the head, the back and the backs of the limbs, with the face and belly hidden' }[view[0]];
   const key = keyed ? (/green|lime|emerald|frog|lizard|dragon|plant|leaf/i.test(who) ? ['magenta', 'a flat pure magenta (#FF00FF) background'] : ['green', 'a flat pure chroma-key green (#00FF00) background']) : ['background', 'a transparent background'];
   const cuts = type === 'simple' ? 'neck, shoulders and hips' : 'neck, shoulders, elbows, wrists, hips, knees and ankles';
   const legs = type === 'simple' ? 'then the legs, each one whole piece with its foot, reaching the bottom edge' : 'then the thighs, the shins and the feet reaching the bottom edge';
@@ -694,10 +695,12 @@ function chain(cs, k) {
 function classifySheet(comps, type, tail) {
   const T = SHEET[type], xs = comps.map(c => c.cx).sort((a, b) => a - b), n = xs.length, mid = n % 2 ? xs[(n - 1) / 2] : (xs[n / 2 - 1] + xs[n / 2]) / 2;
   const W = Math.max(...comps.map(c => c.x1)) - Math.min(...comps.map(c => c.x0)), map = {}, used = new Set(), take = (s, c) => { if (c && !used.has(c) && !map[s]) { map[s] = c; used.add(c); } }, byY = (a, b) => a.cy - b.cy;
-  const centre = comps.filter(c => c.x0 < mid && c.x1 > mid && Math.abs(c.cx - mid) < 0.12 * W).sort(byY);
+  const centre = comps.filter(c => c.x0 < mid && c.x1 > mid && Math.abs(c.cx - mid) < 0.22 * W).sort(byY);
   if (!centre.length) take('torso', comps.slice().sort((a, b) => b.area - a.area)[0]);
   else if (centre.length === 1) take('torso', centre[0]);
-  else { take('head', centre[0]); const rest = centre.slice(1), torso = rest.slice().sort((a, b) => b.area - a.area)[0]; take('torso', torso);
+  else { take('head', centre[0]); const rest = centre.slice(1), big = Math.max(...rest.map(c => c.area));
+    /* the torso is the piece straight under the head (unless that is a scrap); a seat painted bigger than the chest is the pelvis */
+    const torso = rest[0].area >= big * 0.5 ? rest[0] : rest.slice().sort((a, b) => b.area - a.area)[0]; take('torso', torso);
     /* image models often cut a heavy body at the waist: a piece in the centre column just under the torso is its pelvis */
     take('pelvis', rest.filter(c => c !== torso && c.cy > torso.cy && c.w >= torso.w * 0.55 && Math.abs(c.cx - torso.cx) < torso.w * 0.2).sort(byY)[0]);
     if (T.centre.includes('neck')) take('neck', rest.filter(c => c !== torso && c.cy < torso.cy).pop()); }
