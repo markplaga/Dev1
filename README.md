@@ -2,7 +2,7 @@
 
 A single-page web app that turns a picture or a sentence into a jointed 2D cut-out puppet and animates it.
 
-Open `index.html`. It is the whole app in one file, so it can be served as-is from GitHub Pages or Netlify.
+Open `index.html`. It is the whole app in one file, so it can be served as-is from GitHub Pages.
 
 ## What it does
 
