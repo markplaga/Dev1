@@ -1,6 +1,6 @@
 (() => {
 'use strict';
-const VERSION = '3.9.0', KEY = 'animation-studio.v1', D2R = Math.PI / 180;
+const VERSION = '3.10.0', KEY = 'animation-studio.v1', D2R = Math.PI / 180;
 const $ = id => document.getElementById(id);
 const el = (tag, props, ...kids) => { const e = document.createElement(tag); for (const k in props || {}) { const v = props[k]; if (v === null || v === undefined || v === false) continue; if (k === 'class') e.className = v; else if (k === 'text') e.textContent = v; else if (k.slice(0, 2) === 'on') e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? '' : v); } kids.flat().forEach(c => { if (c !== null && c !== undefined && c !== false) e.append(c); }); return e; };
 const FORMATS = { '16:9': 16 / 9, 'iPhone': 9 / 19.5, 'iPad': 4 / 3, 'Square': 1 };
@@ -615,6 +615,8 @@ async function importSheet(file, opt) {
     if (await getSample()) { try { const c2 = await aiLabels(cut.canvas, comps, det); if (c2) { cls = c2; by = 'Claude'; } } catch (e) { } }
     if (det.tail && !cls.map.tail && (!det.exact || cls.map.pelvis)) det.tail = false; /* the extra piece was a stray or a pelvis, not a tail */
     const used = {}; for (const k in cls.map) { const i = lab.comps.indexOf(cls.map[k]); if (i >= 0) used[i] = k; }
+    /* pieces of one limb painted in more pieces than the rig has slots are joined, top to bottom; so are a pelvis and anything under it */
+    for (const k in cls.join || {}) { cls.join[k].forEach((c, j) => { const i = lab.comps.indexOf(c); if (i >= 0) used[i] = k + (j ? ' (part ' + (j + 1) + ')' : ''); }); cls.map[k] = cls.join[k].reduce((a, b) => joinPelvis(a, b)); }
     if (cls.map.pelvis) { cls.map.torso = joinPelvis(cls.map.torso, cls.map.pelvis); delete cls.map.pelvis; }
     const want = AS.SHEET[det.type].n + (det.tail ? 1 : 0);
     step(2, 'done', `${AS.SHEET[det.type].label} rig${det.tail ? ' with a tail' : ''}; pieces named by ${by}` + (det.exact ? '' : `. ${n} pieces is not a standard count (6 or 14, plus 1 for a tail), so the closest type was used`) + (cls.missing.length ? `. Missing: ${cls.missing.join(', ')}` : '') + (cls.extras.length ? `. ${cls.extras.length} piece${cls.extras.length > 1 ? 's' : ''} left out` : ''));

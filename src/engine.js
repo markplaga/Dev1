@@ -682,40 +682,51 @@ function sheetPrompt(desc, type, tail, style, keyed, facing) {
   return `Puppet cut-out kit of ${who}, in ${look}, ${side}${/lighting/.test(look) ? '' : ', studio lighting'}, on ${key[1]}. Like an exploded diagram of one single figure, the body is pulled apart at the ${cuts}, with a wide band of ${key[0]} between neighbouring pieces so each piece is a separate island, and the pieces fill the whole frame from edge to edge. Down the middle: the head with neck, the torso as one long uncut piece from the collarbones to the top of the thighs with no cut at the waist, ${legs}. Beside each side of the torso hangs its arm, ${arm}, ending level with the bottom of the torso; below each arm is empty ${key[0]}.${tail ? ' The tail lies on its own in the top corner beside the head.' : ''} Rounded joint caps, ${mirror}. No text, no shadows.`;
 }
 function sheetLabelPrompt(slots, n) { return `This picture is a parts sheet for a 2D cut-out puppet: ${n} separate body-part pieces, each inside a numbered box. Name every piece.\nAllowed names: ${slots.join(', ')}. A name ending in _l is the piece on the LEFT half of the picture, _r the one on the right half. Use each name at most once. Use "extra" for anything that is not one of these.\nReply with a single JSON object, nothing else: {"labels":{"1":"head","2":"torso"}}`; }
-/* From the pieces of one limb column, pick the k that join up best, top to bottom: each piece's top should start just
-   below the end of the one above it. Image models sometimes paint a second arm, so a column can hold more than k. */
-function chain(cs, k) {
-  cs = cs.slice().sort((a, b) => a.cy - b.cy); if (cs.length <= k) return cs;
-  const cost = (a, b) => { const dy = b.y0 - a.y1; return Math.abs(b.top.cx - a.bot.cx) + (dy < 0 ? -dy * 3 : dy * 0.6); };
-  let best = null, bc = Infinity;
-  const go = (i, pick) => { if (pick.length === k) { let c = 0; for (let j = 1; j < k; j++) c += cost(pick[j - 1], pick[j]); if (c < bc) { bc = c; best = pick.slice(); } return; } for (let j = i; j < cs.length; j++) { pick.push(cs[j]); go(j + 1, pick); pick.pop(); } };
-  go(0, []); return best;
-}
-/* Recognize pieces from the sheet layout: centre column, arm columns outside, leg columns inside, each read top to bottom. */
+/* Recognize pieces. Image models paint the kit as one figure pulled apart in place, so each piece sits near where it belongs
+   on the body, but they cut it their own way: an arm can come in two to five pieces (a shoulder cap, a sleeve, a cuff), a pair
+   of shorts or a belly can sit under the chest, and a raised arm can be painted above the shoulder as well as the hanging one.
+   So the head and the torso come from the middle column; anything wide under the torso is a pelvis that joins it; each limb is
+   then followed piece by piece from its shoulder or hip, outward and down. When a limb has more pieces than the rig has slots,
+   neighbouring pieces are joined (cls.join lists them, top first); pieces painted wholly above the shoulders are left out. */
 function classifySheet(comps, type, tail) {
   const T = SHEET[type], xs = comps.map(c => c.cx).sort((a, b) => a - b), n = xs.length, mid = n % 2 ? xs[(n - 1) / 2] : (xs[n / 2 - 1] + xs[n / 2]) / 2;
-  const W = Math.max(...comps.map(c => c.x1)) - Math.min(...comps.map(c => c.x0)), map = {}, used = new Set(), take = (s, c) => { if (c && !used.has(c) && !map[s]) { map[s] = c; used.add(c); } }, byY = (a, b) => a.cy - b.cy;
+  const W = Math.max(...comps.map(c => c.x1)) - Math.min(...comps.map(c => c.x0)), map = {}, join = {}, used = new Set(), take = (s, c) => { if (c && !used.has(c) && !map[s]) { map[s] = c; used.add(c); return true; } return false; }, byY = (a, b) => a.cy - b.cy;
   const centre = comps.filter(c => c.x0 < mid && c.x1 > mid && Math.abs(c.cx - mid) < 0.22 * W).sort(byY);
   if (!centre.length) take('torso', comps.slice().sort((a, b) => b.area - a.area)[0]);
   else if (centre.length === 1) take('torso', centre[0]);
   else { take('head', centre[0]); const rest = centre.slice(1), big = Math.max(...rest.map(c => c.area));
     /* the torso is the piece straight under the head (unless that is a scrap); a seat painted bigger than the chest is the pelvis */
     const torso = rest[0].area >= big * 0.5 ? rest[0] : rest.slice().sort((a, b) => b.area - a.area)[0]; take('torso', torso);
-    /* image models often cut a heavy body at the waist: a piece in the centre column just under the torso is its pelvis */
-    take('pelvis', rest.filter(c => c !== torso && c.cy > torso.cy && c.w >= torso.w * 0.55 && Math.abs(c.cx - torso.cx) < torso.w * 0.2).sort(byY)[0]);
+    /* under the torso: a long narrow piece is a tail hanging between the legs; a wide one is the pelvis (shorts, a belly, a robe) */
+    for (const c of rest.filter(c => c !== torso && c.cy > torso.cy && Math.abs(c.cx - torso.cx) < torso.w * 0.25).sort(byY)) {
+      if (c.h > c.w * (tail ? 1.8 : 1.5) && c.w < torso.w * (tail ? 0.65 : 0.45)) { if (tail && !map.tail) take('tail', c); }
+      else if (c.w >= torso.w * 0.35 && c.y0 < (map.pelvis || torso).y1 + torso.h * 0.4) { if (!take('pelvis', c)) { (join.pelvis = join.pelvis || [map.pelvis]).push(c); used.add(c); } } }
     if (T.centre.includes('neck')) take('neck', rest.filter(c => c !== torso && c.cy < torso.cy).pop()); }
   const torso = map.torso, rest = () => comps.filter(c => !used.has(c)), far = c => Math.abs(c.cx - mid);
   if (tail) take('tail', rest().filter(c => c.cy < torso.y0 && !(c.x0 < mid && c.x1 > mid)).sort((a, b) => far(b) - far(a))[0]);
+  const low = Math.max(torso.y1, ...(join.pelvis || [map.pelvis]).filter(Boolean).map(c => c.y1));
+  /* nearest gap between a point and a piece's box */
+  const gap = (q, c) => Math.hypot(Math.max(c.x0 - q[0], 0, q[0] - c.x1), Math.max(c.y0 - q[1], 0, q[1] - c.y1));
+  /* limbs on these sheets hang down: from the shoulder or hip, take the nearest piece, then go on from the bottom of each piece.
+     The next piece must sit under the last one, not off to the side (a stray second forearm hangs beside the real one). */
+  const follow = (cs, start) => { const out = []; let at = start; cs = cs.slice();
+    while (cs.length) { let bi = -1, bc = Infinity; cs.forEach((c, i) => { const last = out[out.length - 1];
+        if (last && (Math.abs(c.cx - at[0]) > Math.max(last.w, c.w) * 0.6 || c.y0 > at[1] + Math.max(last.h, c.h) * 0.8 || c.cy < at[1] - c.h * 0.2)) return;
+        const d = gap(at, c) + Math.max(0, at[1] - c.y1) * 1.5; if (d < bc) { bc = d; bi = i; } });
+      if (bi < 0) break; const c = cs.splice(bi, 1)[0]; out.push(c); at = [c.bot.cx, c.y1]; }
+    return out; };
+  const fit = (list, k) => { const g = list.map(c => [c]); while (g.length > k) { let bi = 0, bh = Infinity; for (let i = 0; i + 1 < g.length; i++) { const h = g[i].concat(g[i + 1]).reduce((s, c) => s + c.h, 0); if (h < bh) { bh = h; bi = i; } } g.splice(bi, 2, g[bi].concat(g[bi + 1])); } return g; };
   for (const [sd, sign] of [['l', -1], ['r', 1]]) {
-    const side = rest().filter(c => (c.cx - mid) * sign > 0).sort((a, b) => far(b) - far(a)); if (!side.length) continue;
-    let nA = T.arm.length, g = 0, gap = -1; for (let i = 0; i + 1 < side.length; i++) { const d = far(side[i]) - far(side[i + 1]); if (d > gap) { gap = d; g = i + 1; } }
-    if (side.length !== nA + T.leg.length) nA = side.length === 1 ? (side[0].cy < torso.y1 ? 1 : 0) : g;
-    const arms = chain(side.slice(0, nA), T.arm.length), legs = chain(side.slice(nA), T.leg.length);
-    T.arm.forEach((s, i) => take(s + '_' + sd, arms[i])); T.leg.forEach((s, i) => take(s + '_' + sd, legs[i]));
+    const side = rest().filter(c => (c.cx - mid) * sign > 0 && c.cy >= torso.y0); if (!side.length) continue;
+    /* the arm is followed first, from the shoulder down to the hand; what is left on this side and under the chest is the leg */
+    const sh = [sign < 0 ? torso.x0 : torso.x1, torso.y0 + torso.h * 0.15], hp = [torso.cx + sign * torso.w * 0.25, low];
+    const arms = follow(side.filter(c => c.y0 < low + torso.h * 0.5), sh), lc = side.filter(c => !arms.includes(c) && c.y0 > torso.cy); hp[1] = Math.min(low, ...lc.map(c => c.y0)); const legs = follow(lc, hp);
+    for (const [cs, slots] of [[arms, T.arm], [legs, T.leg]])
+      fit(cs, slots.length).forEach((g, i) => { const s = slots[i] + '_' + sd; take(s, g[0]); if (g.length > 1) { join[s] = g; g.forEach(c => used.add(c)); } });
   }
   /* a leftover piece only stands in for the tail when the count is exact; otherwise it is a stray (an extra hand, say) */
   if (tail && !map.tail && comps.length === sheetSlots(type, tail).length + (map.pelvis ? 1 : 0)) take('tail', rest().pop());
-  const exact = comps.length === sheetSlots(type, tail).length + (map.pelvis ? 1 : 0); return { map, extras: rest(), missing: sheetSlots(type, tail).filter(s => !map[s] && (s !== 'tail' || exact)) };
+  const exact = comps.length === sheetSlots(type, tail).length + (map.pelvis ? 1 : 0); return { map, join, extras: rest(), missing: sheetSlots(type, tail).filter(s => !map[s] && (s !== 'tail' || exact)) };
 }
 /* Image models paint every limb piece with an open, hollow end. A limb piece is drawn in front of the piece that hangs from it
    (upper arm over forearm), so that hollow end would show at the joint. On a parts-sheet rig each upper limb piece is therefore
