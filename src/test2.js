@@ -62,6 +62,13 @@ for (const f of AS.VIEW_KEYS) for (const ty of ['simple', 'complex']) { const pr
   const comps = Object.values(o).concat([pelvis]).sort(() => Math.random() - .5), det = AS.sheetType(comps.length), cls = AS.classifySheet(comps, det.type, det.tail);
   ok(cls.map.pelvis === pelvis && !cls.map.tail && !cls.missing.length && !cls.extras.length, 'pelvis found ' + JSON.stringify(cls.missing)); for (const k in o) ok(cls.map[k] === o[k], 'pelvis sheet: slot ' + k);
   const sh = AS.pelvisShift(o.torso, pelvis); ok(Math.abs(sh.dx) < 1 && pelvis.y0 + sh.dy < o.torso.y1, 'pelvis tucks under the torso'); }
+// rule 5: long shins on wide hips do not cross in a crouch
+{ const o = { head: R(500, 20, 160, 200), torso: R(500, 230, 360, 330) };
+  for (const [sd, sg] of [['l', -1], ['r', 1]]) { o['upper_arm_' + sd] = R(500 + sg * 260, 240, 70, 150); o['lower_arm_' + sd] = R(500 + sg * 270, 400, 60, 140); o['hand_' + sd] = R(500 + sg * 275, 550, 60, 100);
+    o['upper_leg_' + sd] = R(500 + sg * 110, 580, 130, 150); o['lower_leg_' + sd] = R(500 + sg * 110, 740, 90, 200); o['foot_' + sd] = R(500 + sg * 110, 950, 95, 45); }
+  const cls = AS.classifySheet(Object.values(o), 'complex', false), rig = AS.assembleSheet(cls, 'complex', 'Wide'); AS.validateRig(rig);
+  const x = (m, q) => m[0] * q[0] + m[2] * q[1] + m[4], fl = rig.byId.foot_l.pivot, fr = rig.byId.foot_r.pivot, rest = fr[0] - fl[0];
+  for (const name of ['jump', 'dance', 'walk']) { const r = AS.checkAnimation(AS.template(name), rig); let worst = Infinity; for (let i = 0; i <= 60; i++) { const f = AS.fullPose(r.anim, rig, r.anim.duration * i / 60); worst = Math.min(worst, x(f.M.lower_leg_r, fr) - x(f.M.lower_leg_l, fl)); } ok(worst >= rest * 0.7 - 1, `${name}: feet stay apart (${Math.round(worst)} of ${Math.round(rest)})`); } }
 // one piece missing: still rigs
 const tr = sheet('complex', false); delete tr.foot_l; const cs = Object.values(tr), d2 = AS.sheetType(cs.length), c2 = AS.classifySheet(cs, d2.type, d2.tail); console.log('13 pieces ->', d2, 'missing', c2.missing, 'extras', c2.extras.length); AS.validateRig(AS.assembleSheet(c2, d2.type));
 console.log(AS.sheetPrompt('a brown bear in a red knitted scarf', 'complex', true));
