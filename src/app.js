@@ -1,6 +1,6 @@
 (() => {
 'use strict';
-const VERSION = '3.2.0', KEY = 'animation-studio.v1', D2R = Math.PI / 180;
+const VERSION = '3.3.0', KEY = 'animation-studio.v1', D2R = Math.PI / 180;
 const $ = id => document.getElementById(id);
 const el = (tag, props, ...kids) => { const e = document.createElement(tag); for (const k in props || {}) { const v = props[k]; if (v === null || v === undefined || v === false) continue; if (k === 'class') e.className = v; else if (k === 'text') e.textContent = v; else if (k.slice(0, 2) === 'on') e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? '' : v); } kids.flat().forEach(c => { if (c !== null && c !== undefined && c !== false) e.append(c); }); return e; };
 const FORMATS = { '16:9': 16 / 9, 'iPhone': 9 / 19.5, 'iPad': 4 / 3, 'Square': 1 };
@@ -209,8 +209,11 @@ function buildSprites(rig) {
 function drawPiece(g, rig, p) {
   if (rig.img) { if (p.sprite) g.drawImage(p.sprite.c, p.sprite.x, p.sprite.y); return; }
   if (p.clip) { g.save(); g.beginPath(); AS.path(g, p.outline, false, true); g.clip(); }
+  const cut = p.sprite && AS.endCut(rig, p);
+  if (cut) { const [x, y, dx, dy] = cut, L = 5000; g.save(); g.beginPath(); g.moveTo(x - dy * L, y + dx * L); g.lineTo(x - dy * L - dx * L, y + dx * L - dy * L); g.lineTo(x + dy * L - dx * L, y - dx * L - dy * L); g.lineTo(x + dy * L, y - dx * L); g.closePath(); g.clip(); }
   if (p.sprite) g.drawImage(p.sprite.c, p.sprite.x, p.sprite.y, p.sprite.w, p.sprite.h);
-  else for (const s of p.shapes) AS.drawShape(g, s, rig.ol || '#333');
+  if (cut) g.restore();
+  if (!p.sprite) for (const s of p.shapes) AS.drawShape(g, s, rig.ol || '#333');
   if (p.clip) g.restore();
 }
 function drawChar(g, rig, sol, xf) { g.save(); g.translate(xf.X, xf.Y); g.scale(xf.sx, xf.sy); g.translate(-xf.cx, -xf.low); for (const p of rig.zorder) { const m = sol.M[p.id]; g.save(); g.transform(m[0], m[1], m[2], m[3], m[4], m[5]); drawPiece(g, rig, p); g.restore(); } g.restore(); }

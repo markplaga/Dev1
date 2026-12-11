@@ -698,6 +698,20 @@ function classifySheet(comps, type, tail) {
   if (tail && !map.tail && comps.length === sheetSlots(type, tail).length) take('tail', rest().pop());
   const exact = comps.length === sheetSlots(type, tail).length; return { map, extras: rest(), missing: sheetSlots(type, tail).filter(s => !map[s] && (s !== 'tail' || exact)) };
 }
+/* Image models paint every limb piece with an open, hollow end. A limb piece is drawn in front of the piece that hangs from it
+   (upper arm over forearm), so that hollow end would show at the joint. On a parts-sheet rig each upper limb piece is therefore
+   drawn without its hollow tip, and the piece behind fills the rest. Returns the cut as a point and the direction to cut away,
+   or null. It follows the joints, so moving pieces or joints in the Rig tab keeps it right. */
+const NEXT = { shoulder: 'elbow', elbow: 'wrist', hip: 'knee', knee: 'ankle' };
+function endCut(rig, p) {
+  if (!rig.sheet || !NEXT[p.role]) return null; const c = rig.pieces.find(q => q.parent === p.id && q.role === NEXT[p.role]);
+  if (!c || !((c.z !== undefined ? c.z : c.layer) < (p.z !== undefined ? p.z : p.layer))) return null;
+  const dx = c.pivot[0] - p.pivot[0], dy = c.pivot[1] - p.pivot[1], l = Math.hypot(dx, dy); if (l < 1) return null; const ux = dx / l, uy = dy / l;
+  /* only the hollow tip goes: the cut sits a third of the way from the joint to the piece's end, so the piece still overlaps
+     the one behind it and the joint keeps its rounded shape */
+  let e = 0; for (const q of p.outline || []) e = Math.max(e, (q[0] - c.pivot[0]) * ux + (q[1] - c.pivot[1]) * uy); const k = e * 0.33;
+  return [c.pivot[0] + ux * k, c.pivot[1] + uy * k, ux, uy];
+}
 /* Left and right x of a closed outline at height y. */
 function hullSpan(poly, y) { if (!poly || poly.length < 3) return null; let a = Infinity, b = -Infinity; for (let i = 0; i < poly.length; i++) { const p = poly[i], q = poly[(i + 1) % poly.length]; if ((p[1] - y) * (q[1] - y) > 0 || p[1] === q[1]) continue; const x = p[0] + (q[0] - p[0]) * (y - p[1]) / (q[1] - p[1]); a = Math.min(a, x); b = Math.max(b, x); } return a < b ? [a, b] : null; }
 /* Bring the pieces together: each piece's top joint moves onto its parent's socket. Four layers, torso in front. */
@@ -727,6 +741,6 @@ function assembleSheet(cls, type, name) {
   return { name: String(name || 'Sheet character').slice(0, 40), notes: `${SHEET[type].label} parts-sheet rig.`, sheet: true, sheetLayers: 3, sheetType: type, pieces: P.map(p => { const o = G([p.comp.x0, p.comp.y0], p.d); return { id: p.id, parent: p.parent, role: p.role, side: p.side, layer: p.layer, z: p.layer - p.depth * 0.001, pivot: G(p.pivot, Z), outline: p.comp.hull.map(q => G(q, p.d).map(Math.round)), tx: o[0], ty: o[1], tw: p.comp.w * s, th: p.comp.h * s, comp: p.comp, shapes: [] }; }) };
 }
 
-return { REST_Y, CHAR_H, FLOOR_Y, RANGE, ROLES, clamp, lerp, sgn, defaultRange, mul, apply, rotAbout, bbox, centroid, polyArea, path, drawShape, cleanShape, prepRig, rawRig, tiers, validateRig, sanitizeRig, rigSpec, solve, lowOf, finalize, compile, decompile, sampleTrack, poseAt, fullPose, retarget, bandFor, peaks, checkAnimation, template, matchTemplate, tweak, matchTweak, concat, TPL, directorPrompt, revisePrompt, designPrompt, scenePrompt, rigPrompt, checkPrompt, buildCharacter, CAST, SCENES, convexHull, duplicatePiece, mirrorPiece, targetOf, VIEWS, VIEW_KEYS, FACES, facingAt, sheetPrompts, movePiece, descendants, pieceEnds, attachPiece, assembleRig, snapTargets, removePiece, reparentPiece, renamePiece, scalePiece, addPiece, relayer, rigEditPrompt, applyRigOps, STYLES, SHEET, sheetSlots, sheetType, sheetPrompt, sheetLabelPrompt, classifySheet, assembleSheet, cleanScene, drawScene };
+return { endCut, REST_Y, CHAR_H, FLOOR_Y, RANGE, ROLES, clamp, lerp, sgn, defaultRange, mul, apply, rotAbout, bbox, centroid, polyArea, path, drawShape, cleanShape, prepRig, rawRig, tiers, validateRig, sanitizeRig, rigSpec, solve, lowOf, finalize, compile, decompile, sampleTrack, poseAt, fullPose, retarget, bandFor, peaks, checkAnimation, template, matchTemplate, tweak, matchTweak, concat, TPL, directorPrompt, revisePrompt, designPrompt, scenePrompt, rigPrompt, checkPrompt, buildCharacter, CAST, SCENES, convexHull, duplicatePiece, mirrorPiece, targetOf, VIEWS, VIEW_KEYS, FACES, facingAt, sheetPrompts, movePiece, descendants, pieceEnds, attachPiece, assembleRig, snapTargets, removePiece, reparentPiece, renamePiece, scalePiece, addPiece, relayer, rigEditPrompt, applyRigOps, STYLES, SHEET, sheetSlots, sheetType, sheetPrompt, sheetLabelPrompt, classifySheet, assembleSheet, cleanScene, drawScene };
 })();
 if (typeof module !== 'undefined') module.exports = AS;
