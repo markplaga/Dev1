@@ -1,6 +1,6 @@
 (() => {
 'use strict';
-const VERSION = '3.8.0', KEY = 'animation-studio.v1', D2R = Math.PI / 180;
+const VERSION = '3.9.0', KEY = 'animation-studio.v1', D2R = Math.PI / 180;
 const $ = id => document.getElementById(id);
 const el = (tag, props, ...kids) => { const e = document.createElement(tag); for (const k in props || {}) { const v = props[k]; if (v === null || v === undefined || v === false) continue; if (k === 'class') e.className = v; else if (k === 'text') e.textContent = v; else if (k.slice(0, 2) === 'on') e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? '' : v); } kids.flat().forEach(c => { if (c !== null && c !== undefined && c !== false) e.append(c); }); return e; };
 const FORMATS = { '16:9': 16 / 9, 'iPhone': 9 / 19.5, 'iPad': 4 / 3, 'Square': 1 };
@@ -104,33 +104,47 @@ function cleanTimeline(list) { return (Array.isArray(list) ? list : []).map(r =>
 function cleanKf(k) { const o = { name: 'My action', loop: false, keys: [], sel: -1 }; if (!k || typeof k !== 'object') return o; o.name = String(k.name || o.name).slice(0, 60); o.loop = !!k.loop; o.keys = (Array.isArray(k.keys) ? k.keys : []).filter(q => q && q.pose && typeof q.pose === 'object').slice(0, 60).map(q => ({ id: String(q.id || aid()), gap: AS.clamp(+q.gap || 1, 0.05, 20), ease: ['linear', 'in', 'out', 'inOut', 'step'].includes(q.ease) ? q.ease : 'inOut', pose: q.pose, x: AS.clamp(+q.x || 0.5, 0, 1), lift: AS.clamp(+q.lift || 0, 0, 0.4) })); return o; }
 /* Older saves kept one shared timeline whose position meant "moves to". Give it to one character and shift positions to "starts at". */
 function legacyTimeline(d) { const tl = cleanTimeline(d.timeline); if (!tl.length || S.profiles.some(p => p.timeline.length)) return; const start = typeof d.tlStart === 'number' ? d.tlStart : typeof d.timelineStart === 'number' ? d.timelineStart : 0.5, ends = tl.map(s => s.x); tl.forEach((s, i) => { s.x = i === 0 ? start : ends[i - 1]; }); cur().timeline = tl; }
-function packProfile(p) { return { id: p.id, name: p.rig.name, rig: AS.rawRig(p.rig), pose: p.pose, animations: [], chat: p.chat.slice(-24), scene: p.scene, timeline: p.timeline, bubbles: p.bubbles, tlStart: p.tlStart, onTL: !!p.onTL, tlHidden: !!p.tlHidden, kf: p.kf, place: p.place, group: p.group, view: p.view }; }
+function packProfile(p) { return { id: p.id, name: p.rig.name, painted: p.painted, rigEdited: p.rigEdited || undefined, rig: AS.rawRig(p.rig), pose: p.pose, animations: [], chat: p.chat.slice(-24), scene: p.scene, timeline: p.timeline, bubbles: p.bubbles, tlStart: p.tlStart, onTL: !!p.onTL, tlHidden: !!p.tlHidden, kf: p.kf, place: p.place, group: p.group, view: p.view }; }
 function store() {
   try { sessionStorage.setItem(KEY + '.session', JSON.stringify(S.session.map(a => ({ id: a.id, title: a.title, json: a.json, savedId: a.savedId })))); } catch (e) { }
-  const data = { v: 2, poses: S.poses, sheets: S.sheets, refs: S.refs, sounds: packSounds(), soundChannels: S.chan, actions: S.actions, tlLoop: S.tlLoop, profileName: S.profileName, log: (S.log || []).slice(-1000), profiles: S.profiles.map(packProfile), scenes: S.scenes.slice(AS.SCENES.length), settings: { format: S.format, scene: S.scene, cur: S.cur } };
+  const data = { v: 2, poses: S.poses, sheets: S.sheets, refs: S.refs, sounds: packSounds(), soundChannels: S.chan, actions: S.actions, tlLoop: S.tlLoop, profileName: S.profileName, log: (S.log || []).slice(-1000), profiles: S.profiles.map(p => { const o = packProfile(p); if (p.painted && !p.rigEdited) o.rig = { painted: p.painted }; return o; }), scenes: S.scenes.slice(AS.SCENES.length).map(sc => sc.painted ? { painted: sc.painted, name: sc.name } : sc), settings: { format: S.format, scene: S.scene, cur: S.cur } };
   try { localStorage.setItem(KEY, JSON.stringify(data)); S.storeNote = ''; }
   catch (e0) { try { data.sounds = data.sounds.map(s => Object.assign({}, s, { data: undefined })); data.sheets = []; data.refs = []; localStorage.setItem(KEY, JSON.stringify(data)); S.storeNote = 'Sounds and painted parts sheets are too large for this browser\u2019s storage. Save a profile file to keep them.'; return; } catch (e1) { }
     try { data.profiles = data.profiles.filter(p => !p.rig.image && !p.rig.sheet); data.scenes = data.scenes.map(sc => sc.image ? Object.assign({}, sc, { image: undefined, img: undefined }) : sc); localStorage.setItem(KEY, JSON.stringify(data)); S.storeNote = 'Imported pictures are too large for this browser’s storage. Save a file to keep them.'; } catch (e2) { S.storeNote = 'This view cannot keep data between visits. Save a file to keep your work.'; } }
 }
 function loadImg(src) { return new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('The picture could not be read.')); i.src = src; }); }
 async function unpackProfile(o) {
-  const rig = o.rig; if (!rig || !Array.isArray(rig.pieces) || !rig.pieces.length) throw new Error('A character in the file has no rig.');
+  const pc = o.rig && o.rig.painted ? PAINTED.find(c => c.key === o.rig.painted) : null; if (o.rig && o.rig.painted && !pc) throw new Error('A painted character is no longer in this version.');
+  const rig = pc ? JSON.parse(JSON.stringify(pc.rig)) : o.rig; if (!rig || !Array.isArray(rig.pieces) || !rig.pieces.length) throw new Error('A character in the file has no rig.');
   rig.pieces.forEach(p => { p.shapes = p.shapes || []; if (p.role === 'elbow' && Array.isArray(p.range) && (p.range[0] === 0 || p.range[1] === 0)) p.range = AS.defaultRange('elbow', p.side); });
   if (rig.sheet && rig.sheetLayers !== 3) { const by = {}; rig.pieces.forEach(p => { by[p.id] = p; }); for (const p of rig.pieces) { let d = 0, q = p; while (q.parent && by[q.parent] && d < 20) { q = by[q.parent]; d++; } p.layer = p.role === 'extra' ? 1 : p.role === 'neck' || p.front ? 5 : p.role === 'head' ? 6 : Math.max(1, 4 - d); p.z = p.layer - d * 0.001; } rig.sheetLayers = 3; }
   AS.prepRig(rig);
   const p = { id: o.id || uid(), rig, pose: o.pose || {}, animations: Array.isArray(o.animations) ? o.animations : [], chat: Array.isArray(o.chat) ? o.chat : [], scene: o.scene === undefined ? null : o.scene, timeline: cleanTimeline(o.timeline), bubbles: cleanBubbles(o.bubbles), onTL: !!o.onTL, tlHidden: !!o.tlHidden, tlStart: typeof o.tlStart === 'number' ? AS.clamp(o.tlStart, 0, 1) : 0.5, place: o.place && typeof o.place === 'object' ? { x: AS.clamp(+o.place.x || 0.5, 0, 1), lift: AS.clamp(+o.place.lift || 0, 0, 0.4) } : { x: 0.5, lift: 0 }, kf: cleanKf(o.kf) };
   if (typeof o.group === 'string') p.group = o.group.slice(0, 40); if (AS.VIEW_KEYS.includes(o.view)) p.view = o.view;
+  if (pc) p.painted = pc.key; else if (typeof o.painted === 'string' && PAINTED.some(c => c.key === o.painted)) { p.painted = o.painted; p.rigEdited = true; }
   if (rig.image) { try { rig.img = await loadImg(rig.image); buildSprites(rig); } catch (e) { rig.image = undefined; } }
   if (!rig.image) for (const q of rig.pieces) { if (typeof q.tex === 'string' && /^data:image\//.test(q.tex)) { try { q.sprite = { c: await loadImg(q.tex), x: q.tx, y: q.ty, w: q.tw, h: q.th }; } catch (e) { } } }
   return p;
+}
+/* ---------- the painted cast ----------
+   PAINTED (src/cast.js) holds characters Spicy painted as parts sheets in each of the eight styles, rigged by the app, each with
+   a background painted in the same style. They come first in a new cast, before the seven drawn characters. A painted character
+   or background is kept in browser storage by name only, unless its rig was edited. */
+const styleName = k => (AS.STYLES.find(x => x[0] === k) || [0, k])[1];
+function paintedScene(key) { const c = PAINTED.find(x => x.key === key); if (!c) return null; const sc = AS.cleanScene({ name: c.name, image: c.bg }); sc.painted = key; return sc; }
+async function freshCast() {
+  S.scenes = AS.SCENES.map(AS.cleanScene);
+  const got = await Promise.all(PAINTED.map(c => unpackProfile({ id: 'painted-' + c.key, rig: { painted: c.key } }).catch(() => null))), ps = [];
+  PAINTED.forEach((c, i) => { const p = got[i]; if (!p) return; S.scenes.push(paintedScene(c.key)); p.scene = S.scenes.length - 1; ps.push(p); });
+  S.profiles = ps.concat(builtins()); S.cur = 0; S.scene = ps.length ? ps[0].scene : 0; hydrateScenes();
 }
 function builtins() { return AS.CAST.map((spec, i) => { const rig = AS.buildCharacter(spec); AS.validateRig(rig); return { id: 'builtin' + i, rig, pose: {}, animations: [], chat: [], scene: null, timeline: [], bubbles: [], tlStart: 0.5, place: { x: 0.5, lift: 0 }, kf: cleanKf(null) }; }); }
 const cleanRefs = (l, kind) => (Array.isArray(l) ? l : []).filter(x => x && typeof x.data === 'string' && /^data:image\/(png|jpeg|webp);base64,/.test(x.data)).slice(0, 12).map(x => ({ id: String(x.id || aid()), name: String(x.name || kind).slice(0, 40), data: x.data, kind: String(x.kind || kind).slice(0, 20), prompt: typeof x.prompt === 'string' ? x.prompt.slice(0, 8000) : undefined, t: typeof x.t === 'string' ? x.t.slice(0, 30) : undefined }));
 function takeLists(d) { S.log = cleanLog(d.log); S.actions = (Array.isArray(d.actions) ? d.actions : []).map(cleanAction).filter(Boolean).map(a => ({ id: a.id, title: a.title, json: a.json })); S.tlLoop = !!(d.tlLoop || d.timelineLoop); S.poses = (Array.isArray(d.poses) ? d.poses : []).filter(x => x && x.pose && typeof x.pose === 'object').slice(0, 80).map(x => ({ id: String(x.id || aid()), name: String(x.name || 'Pose').slice(0, 40), pose: x.pose, lift: AS.clamp(+x.lift || 0, 0, 0.4) })); takeSounds(d); S.sheets = cleanRefs(d.sheets, 'Parts sheet'); S.refs = cleanRefs(d.refs, 'Background'); if (d.profileName || d.name) S.profileName = String(d.profileName || d.name).slice(0, 40); legacyTimeline(d); }
 async function restore() {
   let d = null, ok = false; try { d = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { }
-  if (d && Array.isArray(d.profiles) && d.profiles.length) { try { const ps = []; for (const o of d.profiles) ps.push(await unpackProfile(o)); S.profiles = ps; (d.scenes || []).forEach(s => S.scenes.push(AS.cleanScene(s))); const st = d.settings || {}; if (FORMATS[st.format]) S.format = st.format; S.scene = AS.clamp(st.scene | 0, 0, S.scenes.length - 1); S.cur = AS.clamp(st.cur | 0, 0, ps.length - 1); takeLists(d); ok = true; } catch (e) { } }
-  if (!ok) { S.profiles = builtins(); S.cur = 2; }
+  if (d && Array.isArray(d.profiles) && d.profiles.length) { try { const ps = []; (await Promise.all(d.profiles.map(o => unpackProfile(o).catch(() => null)))).forEach(p => { if (p) ps.push(p); }); if (!ps.length) throw new Error('empty'); S.profiles = ps; (d.scenes || []).forEach(s => S.scenes.push(s && s.painted ? paintedScene(s.painted) || AS.cleanScene({ name: s.name }) : AS.cleanScene(s))); hydrateScenes(); const st = d.settings || {}; if (FORMATS[st.format]) S.format = st.format; S.scene = AS.clamp(st.scene | 0, 0, S.scenes.length - 1); S.cur = AS.clamp(st.cur | 0, 0, ps.length - 1); takeLists(d); ok = true; } catch (e) { } }
+  if (!ok) await freshCast();
   try { S.session = (JSON.parse(sessionStorage.getItem(KEY + '.session') || '[]') || []).map(cleanAction).filter(Boolean); } catch (e) { S.session = []; }
   for (const p of S.profiles) { for (const j of p.animations || []) { const a = cleanAction({ json: j }); if (a) S.session.push(a); } p.animations = []; }
 }
@@ -375,7 +389,7 @@ async function importPicture(file) {
   finally { S.busy = false; store(); render(); }
 }
 /* ---------- rig changes: undo, moving pieces, edits from a description ---------- */
-function pushUndo() { const c = cur(); (c._undo = c._undo || []).push(c.rig.pieces.map(p => ({ ref: p, parent: p.parent, role: p.role, side: p.side, layer: p.layer, z: p.z, range: p.range.slice(), pivot: p.pivot.slice(), outline: p.outline.map(q => q.slice()), shapes: clone(p.shapes || []), tx: p.tx, ty: p.ty, tw: p.tw, th: p.th, clip: p.clip, manual: p.manual, notes: p.notes, target: p.target ? p.target.slice() : undefined, jointSet: p.jointSet, id: p.id, tex: p.tex, spr: p.sprite ? p.sprite.c : null }))); if (c._undo.length > 20) c._undo.shift(); }
+function pushUndo() { const c = cur(); c.rigEdited = true; (c._undo = c._undo || []).push(c.rig.pieces.map(p => ({ ref: p, parent: p.parent, role: p.role, side: p.side, layer: p.layer, z: p.z, range: p.range.slice(), pivot: p.pivot.slice(), outline: p.outline.map(q => q.slice()), shapes: clone(p.shapes || []), tx: p.tx, ty: p.ty, tw: p.tw, th: p.th, clip: p.clip, manual: p.manual, notes: p.notes, target: p.target ? p.target.slice() : undefined, jointSet: p.jointSet, id: p.id, tex: p.tex, spr: p.sprite ? p.sprite.c : null }))); if (c._undo.length > 20) c._undo.shift(); }
 function undoRig() {
   const c = cur(), snap = c._undo && c._undo.pop(); if (!snap) return; const rig = c.rig;
   rig.pieces = snap.map(s => { const p = s.ref; Object.assign(p, { parent: s.parent, role: s.role, side: s.side, layer: s.layer, z: s.z, range: s.range, pivot: s.pivot, outline: s.outline, shapes: s.shapes, tx: s.tx, ty: s.ty, tw: s.tw, th: s.th, clip: s.clip, manual: s.manual, notes: s.notes, target: s.target, jointSet: s.jointSet, id: s.id, tex: s.tex }); if (p.sprite && s.spr) p.sprite.c = s.spr; if (p.sprite && typeof s.tx === 'number') { p.sprite.x = s.tx; p.sprite.y = s.ty; if (typeof s.tw === 'number' && p.sprite.w !== undefined) { p.sprite.w = s.tw; p.sprite.h = s.th; } } return p; });
@@ -609,7 +623,7 @@ async function importSheet(file, opt) {
     for (const p of rig.pieces) { p.tex = p.comp.tex.toDataURL('image/png'); p.sprite = { c: p.comp.tex, x: p.tx, y: p.ty, w: p.tw, h: p.th }; delete p.comp; }
     step(3, 'done', 'Back to front: 1 hands, feet and tail, 2 lower limbs, 3 upper limbs, 4 torso, 5 head'); step(4, 'on');
     S.rigNotes = AS.validateRig(rig); const old = opt.replace && S.profiles.find(q => q.id === opt.replace), prof = old || addProfile(rig);
-    if (old) { rig.name = old.rig.name; old.rig = rig; old.pose = {}; S.cur = S.profiles.indexOf(old); S.sel = null; }
+    if (old) { rig.name = old.rig.name; old.rig = rig; old.pose = {}; old.rigEdited = true; S.cur = S.profiles.indexOf(old); S.sel = null; }
     if (!opt.sub || opt.review) S.review = { file, opt: Object.assign({}, opt, { skip: undefined, replace: undefined, summary: undefined }), canvas: cut.canvas, comps: lab.comps, skip, used, marks: [], profile: prof.id };
     const t = AS.tiers(rig); opt.summary = `${AS.SHEET[det.type].label} rig, ${rig.pieces.length} of ${want} pieces` + (cls.missing.length ? `, missing ${cls.missing.join(', ')}` : ''); step(4, 'done', `${rig.pieces.length} of ${want} pieces rigged; arms Tier ${t.arms}, legs Tier ${t.legs}`);
     S.act = { list: 'builtin', id: 'idle' }; useAnim(AS.template('idle')); say('app', `${rig.name} is rigged from its parts sheet. Check the joints in the Rig tab, then tell the Director what to do.`); resize();
@@ -639,7 +653,7 @@ function reviewPanel() {
     el('div', { class: 'row' }, btn(R.marks.length ? `Erase ${R.marks.length} marked piece${R.marks.length > 1 ? 's' : ''} and re-rig` : 'Erase marked pieces and re-rig', () => redo(R.skip.concat(R.marks)), { class: 'primary', disabled: S.busy || !R.marks.length }),
       btn('Clear marks', () => { R.marks = []; render(); }, { disabled: !R.marks.length }), btn('Bring back erased pieces', () => redo([]), { disabled: S.busy || !R.skip.length }))]; }
 async function selfCheck() {
-  const rig = curRig(), ids = r => rig.pieces.filter(p => p.role === r), mk = f => { const o = {}; for (const p of rig.pieces) { const v = f(p); if (v) o[p.id] = v * AS.sgn(p.role, p.side); } return o; };
+  cur().rigEdited = true; const rig = curRig(), ids = r => rig.pieces.filter(p => p.role === r), mk = f => { const o = {}; for (const p of rig.pieces) { const v = f(p); if (v) o[p.id] = v * AS.sgn(p.role, p.side); } return o; };
   const poses = [{}, mk(p => ({ shoulder: 75, hip: 30 })[p.role]), mk(p => ({ shoulder: -20, hip: -25 })[p.role]), mk(p => ({ shoulder: 40, elbow: 90, hip: 30, knee: 80, wrist: 30, ankle: 20 })[p.role])];
   const images = []; for (let i = 0; i < 4; i++) images.push(await renderPoseCanvas(rig, poses[i], i === 0));
   const out = await ask(AS.checkPrompt(rig), { images, tier: 'complex' }), faults = ['clothing', 'scrap', 'bend', 'face']; let n = 0;
@@ -688,7 +702,7 @@ const profFile = () => slug(S.profileName) + '.animstudio.json';
 async function newProfile() {
   const old = S.profileName, r = await choose('Start a new profile', `This clears everything in "${old}": its characters, actions, timelines, poses, sounds, backgrounds and log. The new profile starts with the built-in cast. Save "${old}" first if you want to keep it.`, [['Save first, then start new', 'save', 'primary'], ['Start new without saving', 'new'], ['Cancel', null]], { label: 'Name for the new profile', value: 'New profile' });
   if (!r) return; if (r.pick === 'save' && !await saveOut(profFile(), fileJSON())) { toast(`"${old}" was not saved, so nothing was cleared.`); return; }
-  S.profiles = builtins(); S.cur = 2; S.scenes = AS.SCENES.map(AS.cleanScene); S.scene = 0; S.sel = null; S.tlSel = null; S.rigNotes = null; takeLists({}); S.session = []; S.profileName = r.text.trim().slice(0, 40) || 'New profile';
+  await freshCast(); S.sel = null; S.tlSel = null; S.rigNotes = null; takeLists({}); S.session = []; S.profileName = r.text.trim().slice(0, 40) || 'New profile';
   S.act = { list: 'builtin', id: 'idle' }; useAnim(AS.template('idle')); S.log = []; logIt(`Started the new profile "${S.profileName}"` + (r.pick === 'save' ? `, after saving "${old}".` : `, without saving "${old}".`)); store(); resize(); render(); toast(`New profile "${S.profileName}" started.`);
 }
 async function saveAs() {
@@ -930,7 +944,7 @@ function panelFile() {
     el('p', { class: 'mute', text: 'A profile file replaces everything here. A character file is added to the cast.' }),
     el('h2', { text: 'Video' }), el('div', { class: 'row' }, btn(S.recording ? 'Recording\u2026' : 'Record what is playing', record, { disabled: !!S.recording })),
     el('p', { class: 'mute', text: S.storeNote || 'Characters, saved actions and the timeline are also kept in this browser as you work. No keys are stored.' }),
-    el('div', { class: 'row' }, btn('Reset to the built-in cast', () => { S.profiles = builtins(); S.cur = 2; S.scenes = AS.SCENES.map(AS.cleanScene); S.scene = 0; S.sel = null; recheck(); store(); resize(); render(); })),
+    el('div', { class: 'row' }, btn('Reset to the built-in cast', async () => { await freshCast(); S.sel = null; recheck(); store(); resize(); render(); })),
     el('h2', { text: 'Not in this build' }), no.map(t => el('div', { class: 'note warn', text: t })), el('p', { class: 'mute', text: 'Animation Studio ' + VERSION })];
 }
 function copy(text) { (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(() => toast('Copied.'), () => toast('Copying is blocked in this view.')); }

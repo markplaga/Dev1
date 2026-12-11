@@ -6,7 +6,7 @@ Open `index.html`. It is the whole app in one file, so it can be served as-is fr
 
 ## What it does
 
-- **Characters:** seven built-in characters across three joint tiers; describe a new one, import a whole picture, or import a parts sheet that is separated, recognized and rigged automatically.
+- **Characters:** a built-in cast of painted characters, each painted by Spicy as a parts sheet in one of the eight styles (photorealistic, 3D animated film, claymation, painted storybook, anime, comic book, paper cut-out, flat cartoon), rigged by the app, and paired with a background painted in the same style; then seven drawn characters across three joint tiers. Describe a new one, import a whole picture, or import a parts sheet that is separated, recognized and rigged automatically. After a sheet is rigged, extra pieces can be struck out and the character rigged again.
 - **Rig view:** edit outlines, move pieces with snapping, move joints, pull pieces together, set layers, rename pieces, choose what each piece hangs from, add a piece from its own picture, and resize picture pieces.
 - **Motion:** built-in actions that refit to any skeleton, a plain-language Director, quick changes, and a pose-to-pose animator.
 - **Views:** characters that are the same character seen from different sides can be linked (four-view sheets link themselves). Each timeline step can choose which way the character faces or spin it once, and the app swaps in that view; a missing left or right view is mirrored from the other.
@@ -33,7 +33,8 @@ A Hugging Face token entered in the app is kept in that browser's storage only. 
 - `src/page.html`: markup and styles
 - `src/engine.js`: rigs, joint tiers, motion rules, retargeting, timeline joining, parts-sheet logic (no DOM)
 - `src/app.js`: the interface
-- `src/build.sh`: joins the three into `index.html`
+- `src/cast.js`: the painted cast, made by `src/castpack.py` from saved characters and their backgrounds
+- `src/build.sh`: joins them into `index.html`
 
 ```sh
 ./src/build.sh                          # rebuild index.html
