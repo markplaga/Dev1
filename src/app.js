@@ -1,6 +1,6 @@
 (() => {
 'use strict';
-const VERSION = '3.10.0', KEY = 'animation-studio.v1', D2R = Math.PI / 180;
+const VERSION = '3.10.1', KEY = 'animation-studio.v1', D2R = Math.PI / 180;
 const $ = id => document.getElementById(id);
 const el = (tag, props, ...kids) => { const e = document.createElement(tag); for (const k in props || {}) { const v = props[k]; if (v === null || v === undefined || v === false) continue; if (k === 'class') e.className = v; else if (k === 'text') e.textContent = v; else if (k.slice(0, 2) === 'on') e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? '' : v); } kids.flat().forEach(c => { if (c !== null && c !== undefined && c !== false) e.append(c); }); return e; };
 const FORMATS = { '16:9': 16 / 9, 'iPhone': 9 / 19.5, 'iPad': 4 / 3, 'Square': 1 };
@@ -107,7 +107,7 @@ function legacyTimeline(d) { const tl = cleanTimeline(d.timeline); if (!tl.lengt
 function packProfile(p) { return { id: p.id, name: p.rig.name, painted: p.painted, rigEdited: p.rigEdited || undefined, rig: AS.rawRig(p.rig), pose: p.pose, animations: [], chat: p.chat.slice(-24), scene: p.scene, timeline: p.timeline, bubbles: p.bubbles, tlStart: p.tlStart, onTL: !!p.onTL, tlHidden: !!p.tlHidden, kf: p.kf, place: p.place, group: p.group, view: p.view }; }
 function store() {
   try { sessionStorage.setItem(KEY + '.session', JSON.stringify(S.session.map(a => ({ id: a.id, title: a.title, json: a.json, savedId: a.savedId })))); } catch (e) { }
-  const data = { v: 2, poses: S.poses, sheets: S.sheets, refs: S.refs, sounds: packSounds(), soundChannels: S.chan, actions: S.actions, tlLoop: S.tlLoop, profileName: S.profileName, log: (S.log || []).slice(-1000), profiles: S.profiles.map(p => { const o = packProfile(p); if (p.painted && !p.rigEdited) o.rig = { painted: p.painted }; return o; }), scenes: S.scenes.slice(AS.SCENES.length).map(sc => sc.painted ? { painted: sc.painted, name: sc.name } : sc), settings: { format: S.format, scene: S.scene, cur: S.cur } };
+  const data = { v: 2, poses: S.poses, sheets: S.sheets, refs: S.refs, sounds: packSounds(), soundChannels: S.chan, actions: S.actions, tlLoop: S.tlLoop, profileName: S.profileName, log: (S.log || []).slice(-1000), paintedSeen: S.paintedSeen || [], profiles: S.profiles.map(p => { const o = packProfile(p); if (p.painted && !p.rigEdited) o.rig = { painted: p.painted }; return o; }), scenes: S.scenes.slice(AS.SCENES.length).map(sc => sc.painted ? { painted: sc.painted, name: sc.name } : sc), settings: { format: S.format, scene: S.scene, cur: S.cur } };
   try { localStorage.setItem(KEY, JSON.stringify(data)); S.storeNote = ''; }
   catch (e0) { try { data.sounds = data.sounds.map(s => Object.assign({}, s, { data: undefined })); data.sheets = []; data.refs = []; localStorage.setItem(KEY, JSON.stringify(data)); S.storeNote = 'Sounds and painted parts sheets are too large for this browser\u2019s storage. Save a profile file to keep them.'; return; } catch (e1) { }
     try { data.profiles = data.profiles.filter(p => !p.rig.image && !p.rig.sheet); data.scenes = data.scenes.map(sc => sc.image ? Object.assign({}, sc, { image: undefined, img: undefined }) : sc); localStorage.setItem(KEY, JSON.stringify(data)); S.storeNote = 'Imported pictures are too large for this browser’s storage. Save a file to keep them.'; } catch (e2) { S.storeNote = 'This view cannot keep data between visits. Save a file to keep your work.'; } }
@@ -136,7 +136,17 @@ async function freshCast() {
   S.scenes = AS.SCENES.map(AS.cleanScene);
   const got = await Promise.all(PAINTED.map(c => unpackProfile({ id: 'painted-' + c.key, rig: { painted: c.key } }).catch(() => null))), ps = [];
   PAINTED.forEach((c, i) => { const p = got[i]; if (!p) return; S.scenes.push(paintedScene(c.key)); p.scene = S.scenes.length - 1; ps.push(p); });
-  S.profiles = ps.concat(builtins()); S.cur = 0; S.scene = ps.length ? ps[0].scene : 0; hydrateScenes();
+  S.profiles = ps.concat(builtins()); S.cur = 0; S.scene = ps.length ? ps[0].scene : 0; hydrateScenes(); S.paintedSeen = PAINTED.map(c => c.key);
+}
+/* A saved cast from an earlier version gets the painted characters added since, at the front. A painted character the user
+   deleted stays deleted: every key this browser was given is remembered. Saves from before this list existed get every one
+   they do not already have. */
+async function addNewPainted(d) {
+  const seen = new Set(Array.isArray(d.paintedSeen) ? d.paintedSeen : []), have = new Set(S.profiles.map(p => p.painted).filter(Boolean));
+  const add = PAINTED.filter(c => !seen.has(c.key) && !have.has(c.key)), got = await Promise.all(add.map(c => unpackProfile({ id: 'painted-' + c.key, rig: { painted: c.key } }).catch(() => null))), ps = [];
+  add.forEach((c, i) => { const p = got[i]; if (!p) return; const sc = paintedScene(c.key); if (sc) { S.scenes.push(sc); p.scene = S.scenes.length - 1; } ps.push(p); });
+  if (ps.length) { S.profiles = ps.concat(S.profiles); S.cur = 0; S.scene = ps[0].scene != null ? ps[0].scene : S.scene; hydrateScenes(); }
+  S.paintedSeen = [...new Set([...seen, ...PAINTED.map(c => c.key)])]; return ps.length;
 }
 function builtins() { return AS.CAST.map((spec, i) => { const rig = AS.buildCharacter(spec); AS.validateRig(rig); return { id: 'builtin' + i, rig, pose: {}, animations: [], chat: [], scene: null, timeline: [], bubbles: [], tlStart: 0.5, place: { x: 0.5, lift: 0 }, kf: cleanKf(null) }; }); }
 const cleanRefs = (l, kind) => (Array.isArray(l) ? l : []).filter(x => x && typeof x.data === 'string' && /^data:image\/(png|jpeg|webp);base64,/.test(x.data)).slice(0, 12).map(x => ({ id: String(x.id || aid()), name: String(x.name || kind).slice(0, 40), data: x.data, kind: String(x.kind || kind).slice(0, 20), prompt: typeof x.prompt === 'string' ? x.prompt.slice(0, 8000) : undefined, t: typeof x.t === 'string' ? x.t.slice(0, 30) : undefined }));
@@ -144,7 +154,7 @@ function takeLists(d) { S.log = cleanLog(d.log); S.actions = (Array.isArray(d.ac
 async function restore() {
   let d = null, ok = false; try { d = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { }
   if (d && Array.isArray(d.profiles) && d.profiles.length) { try { const ps = []; (await Promise.all(d.profiles.map(o => unpackProfile(o).catch(() => null)))).forEach(p => { if (p) ps.push(p); }); if (!ps.length) throw new Error('empty'); S.profiles = ps; (d.scenes || []).forEach(s => S.scenes.push(s && s.painted ? paintedScene(s.painted) || AS.cleanScene({ name: s.name }) : AS.cleanScene(s))); hydrateScenes(); const st = d.settings || {}; if (FORMATS[st.format]) S.format = st.format; S.scene = AS.clamp(st.scene | 0, 0, S.scenes.length - 1); S.cur = AS.clamp(st.cur | 0, 0, ps.length - 1); takeLists(d); ok = true; } catch (e) { } }
-  if (!ok) await freshCast();
+  if (!ok) await freshCast(); else if (await addNewPainted(d)) store();
   try { S.session = (JSON.parse(sessionStorage.getItem(KEY + '.session') || '[]') || []).map(cleanAction).filter(Boolean); } catch (e) { S.session = []; }
   for (const p of S.profiles) { for (const j of p.animations || []) { const a = cleanAction({ json: j }); if (a) S.session.push(a); } p.animations = []; }
 }
