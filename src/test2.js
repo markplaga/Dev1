@@ -25,6 +25,20 @@ for (const type of ['simple', 'complex']) for (const tail of [false, true]) {
   console.log(type, tail, 'pieces', rig.pieces.length, notes.map(n => n.lvl + ':' + n.msg).join(' | ').slice(0, 200));
   JSON.stringify(AS.rawRig(rig));
 }
+// exploded-diagram layout: arms hang close beside the torso, legs together under it
+for (const type of ['simple', 'complex']) for (const tail of [false, true]) {
+  const o = { head: R(500, 20, 160, 230), torso: R(500, 270, 220, 320) };
+  for (const [sd, sg] of [['l', -1], ['r', 1]]) {
+    if (type === 'simple') { o['arm_' + sd] = R(500 + sg * 165, 280, 60, 300); o['leg_' + sd] = R(500 + sg * 55, 610, 90, 380); continue; }
+    o['upper_arm_' + sd] = R(500 + sg * 165, 280, 60, 120); o['lower_arm_' + sd] = R(500 + sg * 165, 410, 52, 110); o['hand_' + sd] = R(500 + sg * 165, 530, 56, 60);
+    o['upper_leg_' + sd] = R(500 + sg * 55, 610, 90, 150); o['lower_leg_' + sd] = R(500 + sg * 55, 775, 75, 140); o['foot_' + sd] = R(500 + sg * 55, 930, 95, 50);
+  }
+  if (tail) o.tail = R(820, 40, 90, 70);
+  const comps = Object.values(o).sort(() => Math.random() - .5), det = AS.sheetType(comps.length), cls = AS.classifySheet(comps, det.type, det.tail);
+  ok(det.type === type && det.tail === tail, `close layout detect ${type} ${tail}`); for (const k in o) ok(cls.map[k] === o[k], `close layout ${type}/${tail} slot ${k}`);
+  const rig = AS.assembleSheet(cls, type, 'Close'); ok(!AS.validateRig(rig).some(n => n.lvl === 'fix'), `close layout ${type} rigs cleanly`);
+}
+for (const f of AS.VIEW_KEYS) for (const ty of ['simple', 'complex']) { const pr = AS.sheetPrompt('a bald space alien', ty, f === 'left', 'photo', true, f); ok(!/\bexactly\b|\d+ (separate )?pieces/.test(pr) && /one single figure/.test(pr) && (pr.match(/\barms?\b/g) || []).length === 2 && !/\bneck piece\b|\bthree\b|\bfour\b/.test(pr), `exploded prompt ${ty} ${f}`); }
 // one piece missing: still rigs
 const tr = sheet('complex', false); delete tr.foot_l; const cs = Object.values(tr), d2 = AS.sheetType(cs.length), c2 = AS.classifySheet(cs, d2.type, d2.tail); console.log('13 pieces ->', d2, 'missing', c2.missing, 'extras', c2.extras.length); AS.validateRig(AS.assembleSheet(c2, d2.type));
 console.log(AS.sheetPrompt('a brown bear in a red knitted scarf', 'complex', true));
