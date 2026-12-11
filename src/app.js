@@ -615,6 +615,8 @@ async function importSheet(file, opt) {
     if (await getSample()) { try { const c2 = await aiLabels(cut.canvas, comps, det); if (c2) { cls = c2; by = 'Claude'; } } catch (e) { } }
     if (det.tail && !cls.map.tail && (!det.exact || cls.map.pelvis)) det.tail = false; /* the extra piece was a stray or a pelvis, not a tail */
     const used = {}; for (const k in cls.map) { const i = lab.comps.indexOf(cls.map[k]); if (i >= 0) used[i] = k; }
+    /* pieces of one limb painted in more pieces than the rig has slots are joined, top to bottom; so are a pelvis and anything under it */
+    for (const k in cls.join || {}) { cls.join[k].forEach((c, j) => { const i = lab.comps.indexOf(c); if (i >= 0) used[i] = k + (j ? ' (part ' + (j + 1) + ')' : ''); }); cls.map[k] = cls.join[k].reduce((a, b) => joinPelvis(a, b)); }
     if (cls.map.pelvis) { cls.map.torso = joinPelvis(cls.map.torso, cls.map.pelvis); delete cls.map.pelvis; }
     const want = AS.SHEET[det.type].n + (det.tail ? 1 : 0);
     step(2, 'done', `${AS.SHEET[det.type].label} rig${det.tail ? ' with a tail' : ''}; pieces named by ${by}` + (det.exact ? '' : `. ${n} pieces is not a standard count (6 or 14, plus 1 for a tail), so the closest type was used`) + (cls.missing.length ? `. Missing: ${cls.missing.join(', ')}` : '') + (cls.extras.length ? `. ${cls.extras.length} piece${cls.extras.length > 1 ? 's' : ''} left out` : ''));
