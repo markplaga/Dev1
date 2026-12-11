@@ -160,3 +160,18 @@ console.log(fail ? fail + ' FAILED' : 'ALL PASS');
   ok4(at(2.5) === 'left' && at(3.25) === 'left', 'waits before a spin hold the last facing'); ok4(at(3.26) === 'left' && at(4.3) === 'backward' && at(5.3) === 'right' && at(6.3) === 'forward' && at(7.25) === 'left', 'spin goes left, backward, right, forward and ends where it began: ' + [3.26, 4.3, 5.3, 6.3, 7.25].map(at));
   ok4(at(8) === 'left' && at(99) === 'left', 'later steps keep the facing'); ok4(A.facingAt([{ face: 'spin-right' }], [{ start: 0, end: 4 }], 1.5, 'forward') === 'right', 'spin the other way'); ok4(A.facingAt([], [], 1, 'backward') === 'backward' && A.facingAt([], [], 1, undefined) === 'forward', 'no steps');
   console.log(bad ? bad + ' FAILED (facing)' : 'ALL PASS (facing)'); }
+// fat body: forearms and hands that would hang hidden behind a wide belly are drawn in front of it, behind the head; their hollow tops are cut instead
+{ let bad = 0; const ok5 = (c, m) => { if (!c) { bad++; console.log('FAIL', m); } };
+  const o = { head: R(500, 20, 160, 200), torso: R(500, 240, 520, 380) }, tb = o.torso, sh = { x0: 360, x1: 640, w: 280, cx: 500 };
+  tb.top = sh; tb.sh = sh; tb.hull = [[360, 240], [640, 240], [760, 380], [760, 540], [680, 620], [320, 620], [240, 540], [240, 380]];
+  for (const [sd, sg] of [['l', -1], ['r', 1]]) { o['upper_arm_' + sd] = R(500 + sg * 380, 250, 60, 130); o['lower_arm_' + sd] = R(500 + sg * 380, 400, 52, 120); o['hand_' + sd] = R(500 + sg * 380, 540, 56, 60);
+    o['upper_leg_' + sd] = R(500 + sg * 90, 640, 90, 130); o['lower_leg_' + sd] = R(500 + sg * 90, 790, 75, 120); o['foot_' + sd] = R(500 + sg * 90, 930, 95, 50); }
+  const cls = AS.classifySheet(Object.values(o), 'complex', false), rig = AS.assembleSheet(cls, 'complex', 'Fat'); AS.validateRig(rig);
+  const zi = id => rig.zorder.findIndex(p => p.id === id), P = id => rig.pieces.find(p => p.id === id);
+  for (const sd of ['l', 'r']) { ok5(P('lower_arm_' + sd).front && P('hand_' + sd).front && !P('upper_arm_' + sd).front, 'fat: forearm and hand marked front ' + sd);
+    ok5(zi('torso') < zi('hand_' + sd) && zi('hand_' + sd) < zi('lower_arm_' + sd) && zi('lower_arm_' + sd) < zi('head') && zi('upper_arm_' + sd) < zi('torso'), 'fat: order ' + sd);
+    const c = AS.topCut(rig, P('lower_arm_' + sd)), k = P('lower_arm_' + sd).pivot; ok5(c && ((c[0] - k[0]) * c[2] + (c[1] - k[1]) * c[3]) > 0, 'fat: forearm top cut past its joint ' + sd);
+    ok5(!AS.endCut(rig, P('upper_arm_' + sd)), 'fat: upper arm keeps its end ' + sd); ok5(AS.endCut(rig, P('lower_arm_' + sd)), 'fat: forearm end still cut over the hand ' + sd); }
+  for (const id of ['torso', 'head', 'upper_arm_l', 'lower_leg_l']) ok5(!AS.topCut(rig, P(id)), 'fat: no top cut ' + id);
+  const keep = rig.pieces.map(p => p.layer).join(); AS.relayer(rig); ok5(rig.pieces.map(p => p.layer).join() === keep, 'fat: relayer keeps the front arms');
+  console.log(bad ? bad + ' FAILED (front arms)' : 'ALL PASS (front arms)'); }
