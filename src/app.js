@@ -1,6 +1,6 @@
 (() => {
 'use strict';
-const VERSION = '3.3.0', KEY = 'animation-studio.v1', D2R = Math.PI / 180;
+const VERSION = '3.4.0', KEY = 'animation-studio.v1', D2R = Math.PI / 180;
 const $ = id => document.getElementById(id);
 const el = (tag, props, ...kids) => { const e = document.createElement(tag); for (const k in props || {}) { const v = props[k]; if (v === null || v === undefined || v === false) continue; if (k === 'class') e.className = v; else if (k === 'text') e.textContent = v; else if (k.slice(0, 2) === 'on') e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? '' : v); } kids.flat().forEach(c => { if (c !== null && c !== undefined && c !== false) e.append(c); }); return e; };
 const FORMATS = { '16:9': 16 / 9, 'iPhone': 9 / 19.5, 'iPad': 4 / 3, 'Square': 1 };
@@ -428,6 +428,15 @@ async function editRig(text) {
   } catch (e) { S.rigNotes = [{ lvl: 'warn', msg: explain(e) }]; }
   finally { S.busy = false; render(); }
 }
+/* Image models paint the bottom of a torso piece as an open end, a grey or dark band along its lower edge that would show in
+   front of the thighs. Trim a thin strip off every downward-facing edge in the lower part of the torso; the thighs, which reach
+   well up behind the torso, show there instead. */
+function trimRim(p) {
+  const c = p && p.comp && p.comp.tex; if (!c || !c.width) return; const W = c.width, H = c.height, g = c.getContext('2d', { willReadFrequently: true }), im = g.getImageData(0, 0, W, H), d = im.data;
+  const k = Math.max(3, Math.round(H * 0.035)), from = Math.floor(H * 0.6), a = new Uint8Array(W * H); for (let i = 0; i < W * H; i++) a[i] = d[i * 4 + 3] > 60 ? 1 : 0;
+  for (let y = from; y < H; y++) for (let x = 0; x < W; x++) { const i = y * W + x; if (a[i] && (y + k >= H || !a[i + k * W])) d[i * 4 + 3] = 0; }
+  g.putImageData(im, 0, 0);
+}
 /* Separate a cut-out parts sheet into its pieces and measure each one. */
 function labelPieces(canvas) {
   const N = 1000, d = canvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, N, N).data, lab = new Int32Array(N * N), stack = new Int32Array(N * N), raw = [];
@@ -554,6 +563,7 @@ async function importSheet(file, opt) {
     const want = AS.SHEET[det.type].n + (det.tail ? 1 : 0);
     step(2, 'done', `${AS.SHEET[det.type].label} rig${det.tail ? ' with a tail' : ''}; pieces named by ${by}` + (det.exact ? '' : `. ${n} pieces is not a standard count (6 or 14, plus 1 for a tail), so the closest type was used`) + (cls.missing.length ? `. Missing: ${cls.missing.join(', ')}` : '') + (cls.extras.length ? `. ${cls.extras.length} piece${cls.extras.length > 1 ? 's' : ''} left out` : ''));
     step(3, 'on'); const rig = AS.assembleSheet(cls, det.type, opt.name || S.sheet.desc || 'Sheet character');
+    trimRim(rig.pieces.find(p => p.id === 'torso'));
     for (const p of rig.pieces) { p.tex = p.comp.tex.toDataURL('image/png'); p.sprite = { c: p.comp.tex, x: p.tx, y: p.ty, w: p.tw, h: p.th }; delete p.comp; }
     step(3, 'done', 'Back to front: 1 hands, feet and tail, 2 lower limbs, 3 upper limbs, 4 torso, 5 head'); step(4, 'on');
     S.rigNotes = AS.validateRig(rig); addProfile(rig); const t = AS.tiers(rig); opt.summary = `${AS.SHEET[det.type].label} rig, ${rig.pieces.length} of ${want} pieces` + (cls.missing.length ? `, missing ${cls.missing.join(', ')}` : ''); step(4, 'done', `${rig.pieces.length} of ${want} pieces rigged; arms Tier ${t.arms}, legs Tier ${t.legs}`);
