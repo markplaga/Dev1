@@ -755,20 +755,30 @@ function facingAt(steps, spans, tt, base) {
 }
 function sheetPrompts(desc, type, tail, style, keyed) { return VIEWS.map(v => sheetPrompt(desc, type, tail, style, keyed, v[0])); }
 function sheetPrompt(desc, type, tail, style, keyed, facing) {
-  /* Written as an exploded diagram of one figure. Image models do not count: every limb is named once, there are no count words
-     or "no X" lists, and the pieces fill the frame so no empty strip invites an extra arm. Tested on Spicy (Krea 2 Turbo). */
+  /* Written as an exploded diagram of one figure. Image models do not count: every limb is named once and there are no count words.
+     The wide bands between pieces matter most: on Spicy (Krea 2 Turbo) pieces that touch cannot be separated, while a stray extra
+     arm is dropped by classifySheet. Tested on four characters in four styles. */
   const view = VIEWS.find(v => v[0] === facing) || VIEWS[0];
   const look = (STYLES.find(x => x[0] === style) || STYLES[STYLES.length - 1])[2];
   const d = String(desc || '').trim().replace(/\.+$/, '') || 'a friendly cartoon character', who = d.replace(/\s+/g, ' ').replace(/[.!?;:]+ /g, ', ');
   const side = { forward: 'front view', left: 'side view facing left', right: 'side view facing right', backward: 'back view seen from behind' }[view[0]];
   const key = keyed ? (/green|lime|emerald|frog|lizard|dragon|plant|leaf/i.test(who) ? ['magenta', 'a flat pure magenta (#FF00FF) background'] : ['green', 'a flat pure chroma-key green (#00FF00) background']) : ['background', 'a transparent background'];
   const cuts = type === 'simple' ? 'neck, shoulders and hips' : 'neck, shoulders, elbows, wrists, hips, knees and ankles';
-  const legs = type === 'simple' ? `the two legs, each one whole piece with its foot, going down to the bottom edge, separated by a clear ${key[0]} gap` : `the two thighs, the two shins and the two feet going down to the bottom edge, each separated by a clear ${key[0]} gap`;
-  const arm = type === 'simple' ? 'as one whole piece from shoulder to hand' : 'cut into shoulder piece, forearm and hand';
+  const legs = type === 'simple' ? 'then the legs, each one whole piece with its foot, reaching the bottom edge' : 'then the thighs, the shins and the feet reaching the bottom edge';
+  const arm = type === 'simple' ? 'as one whole piece from shoulder to hand' : 'pulled apart into shoulder piece, forearm and hand';
   const mirror = view[0] === 'left' || view[0] === 'right' ? 'left and right pieces match in size and style' : 'left and right mirror each other';
-  return `Puppet cut-out kit of ${who}, in ${look}, ${side}${/lighting/.test(look) ? '' : ', studio lighting'}, on ${key[1]}. The body is cut apart at the ${cuts} like an exploded diagram of one single figure, and the large pieces fill the whole frame from edge to edge. In the middle: the head with neck at the top, then the torso below it as one long uncut piece from the collarbones down to the crotch with no cut at the waist, then ${legs}. One arm hangs beside each side of the torso, close to it, ${arm}, ending level with the crotch. The space under the arms is empty ${key[0]}.${tail ? ' The tail lies on its own in the top corner beside the head.' : ''} Small even gaps separate every piece, nothing touches, rounded joint caps, ${mirror}. No text, no shadows.`;
+  return `Puppet cut-out kit of ${who}, in ${look}, ${side}${/lighting/.test(look) ? '' : ', studio lighting'}, on ${key[1]}. Like an exploded diagram of one single figure, the body is pulled apart at the ${cuts}, with a wide band of ${key[0]} between neighbouring pieces so each piece is a separate island, and the pieces fill the whole frame from edge to edge. Down the middle: the head with neck, the torso as one long uncut piece from the collarbones to the top of the thighs with no cut at the waist, ${legs}. Beside each side of the torso hangs its arm, ${arm}, ending level with the bottom of the torso; below each arm is empty ${key[0]}.${tail ? ' The tail lies on its own in the top corner beside the head.' : ''} Rounded joint caps, ${mirror}. No text, no shadows.`;
 }
 function sheetLabelPrompt(slots, n) { return `This picture is a parts sheet for a 2D cut-out puppet: ${n} separate body-part pieces, each inside a numbered box. Name every piece.\nAllowed names: ${slots.join(', ')}. A name ending in _l is the piece on the LEFT half of the picture, _r the one on the right half. Use each name at most once. Use "extra" for anything that is not one of these.\nReply with a single JSON object, nothing else: {"labels":{"1":"head","2":"torso"}}`; }
+/* From the pieces of one limb column, pick the k that join up best, top to bottom: each piece's top should start just
+   below the end of the one above it. Image models sometimes paint a second arm, so a column can hold more than k. */
+function chain(cs, k) {
+  cs = cs.slice().sort((a, b) => a.cy - b.cy); if (cs.length <= k) return cs;
+  const cost = (a, b) => { const dy = b.y0 - a.y1; return Math.abs(b.top.cx - a.bot.cx) + (dy < 0 ? -dy * 3 : dy * 0.6); };
+  let best = null, bc = Infinity;
+  const go = (i, pick) => { if (pick.length === k) { let c = 0; for (let j = 1; j < k; j++) c += cost(pick[j - 1], pick[j]); if (c < bc) { bc = c; best = pick.slice(); } return; } for (let j = i; j < cs.length; j++) { pick.push(cs[j]); go(j + 1, pick); pick.pop(); } };
+  go(0, []); return best;
+}
 /* Recognize pieces from the sheet layout: centre column, arm columns outside, leg columns inside, each read top to bottom. */
 function classifySheet(comps, type, tail) {
   const T = SHEET[type], xs = comps.map(c => c.cx).sort((a, b) => a - b), n = xs.length, mid = n % 2 ? xs[(n - 1) / 2] : (xs[n / 2 - 1] + xs[n / 2]) / 2;
@@ -783,11 +793,12 @@ function classifySheet(comps, type, tail) {
     const side = rest().filter(c => (c.cx - mid) * sign > 0).sort((a, b) => far(b) - far(a)); if (!side.length) continue;
     let nA = T.arm.length, g = 0, gap = -1; for (let i = 0; i + 1 < side.length; i++) { const d = far(side[i]) - far(side[i + 1]); if (d > gap) { gap = d; g = i + 1; } }
     if (side.length !== nA + T.leg.length) nA = side.length === 1 ? (side[0].cy < torso.y1 ? 1 : 0) : g;
-    const arms = side.slice(0, nA).sort(byY), legs = side.slice(nA).sort(byY);
+    const arms = chain(side.slice(0, nA), T.arm.length), legs = chain(side.slice(nA), T.leg.length);
     T.arm.forEach((s, i) => take(s + '_' + sd, arms[i])); T.leg.forEach((s, i) => take(s + '_' + sd, legs[i]));
   }
-  if (tail && !map.tail) take('tail', rest().pop());
-  return { map, extras: rest(), missing: sheetSlots(type, tail).filter(s => !map[s]) };
+  /* a leftover piece only stands in for the tail when the count is exact; otherwise it is a stray (an extra hand, say) */
+  if (tail && !map.tail && comps.length === sheetSlots(type, tail).length) take('tail', rest().pop());
+  const exact = comps.length === sheetSlots(type, tail).length; return { map, extras: rest(), missing: sheetSlots(type, tail).filter(s => !map[s] && (s !== 'tail' || exact)) };
 }
 /* Bring the pieces together: each piece's top joint moves onto its parent's socket. Four layers, torso in front. */
 function assembleSheet(cls, type, name) {
@@ -797,11 +808,14 @@ function assembleSheet(cls, type, name) {
   P.push({ id: 'torso', parent: null, role: 'waist', side: 'center', layer: 4, comp: t, d: place.torso, pivot: [hx, hipY], depth: 0 });
   const add = (slot, par, role, side, layer, anchor, socket) => { const pp = place[par], pv = [socket[0] + pp.dx, socket[1] + pp.dy]; place[slot] = { dx: pv[0] - anchor[0], dy: pv[1] - anchor[1] }; const depth = P.find(q => q.id === par).depth + 1; P.push({ id: slot, parent: par, role, side, layer: role === 'extra' ? 1 : role === 'neck' ? 5 : role === 'head' ? 6 : Math.max(1, 4 - depth), comp: m[slot], d: place[slot], pivot: pv, depth }); };
   const chin = c => [c.bot.cx, c.y1 - c.h * 0.1];
+  /* Each hip sits where its thigh hangs on the sheet, kept inside the torso, and never closer to the middle than half a thigh,
+     so the legs hang side by side instead of crossing. The narrow crotch of the torso is not used for this. */
+  const hipOff = c => clamp(Math.max(Math.abs(c.top.cx - t.cx), c.top.w * 0.5), t.w * 0.14, t.w * 0.38);
   if (m.neck) { add('neck', 'torso', 'neck', 'center', 2, [m.neck.bot.cx, m.neck.y1 - m.neck.h * 0.25], neckS); if (m.head) add('head', 'neck', 'head', 'center', 3, chin(m.head), [m.neck.top.cx, m.neck.y0 + m.neck.h * 0.25]); }
   /* the head is one piece with its neck: it turns at the base of the neck */
   else if (m.head) add('head', 'torso', 'neck', 'center', 2, botA(m.head), neckS);
   for (const [sd, sign, side] of [['l', -1, 'left'], ['r', 1, 'right']]) {
-    const chains = [[T.arm, ['shoulder', 'elbow', 'wrist'], c => [sign < 0 ? t.sh.x0 + c.top.w * 0.3 : t.sh.x1 - c.top.w * 0.3, t.y0 + t.h * 0.16]], [T.leg, ['hip', 'knee', 'ankle'], () => [hx + sign * hw * 0.25, hipY]]];
+    const chains = [[T.arm, ['shoulder', 'elbow', 'wrist'], c => [sign < 0 ? t.sh.x0 + c.top.w * 0.3 : t.sh.x1 - c.top.w * 0.3, t.y0 + t.h * 0.16]], [T.leg, ['hip', 'knee', 'ankle'], c => [hx + sign * hipOff(c), hipY]]];
     for (const [slots, roles, first] of chains) { let prev = 'torso', i = 0; for (const s of slots) { const slot = s + '_' + sd, c = m[slot]; if (!c) continue; add(slot, prev, roles[i], side, i === 0 ? 2 : 3, topA(c), prev === 'torso' ? first(c) : botA(m[prev])); prev = slot; i++; } }
   }
   if (m.tail) add('tail', 'torso', 'extra', 'center', 1, [m.tail.x0 + m.tail.w * 0.1, m.tail.left.cy], [hx + hw * 0.3, t.y1 - t.h * 0.18]);
@@ -818,7 +832,7 @@ if (typeof module !== 'undefined') module.exports = AS;
 <script>
 (() => {
 'use strict';
-const VERSION = '3.1.0', KEY = 'animation-studio.v1', D2R = Math.PI / 180;
+const VERSION = '3.2.0', KEY = 'animation-studio.v1', D2R = Math.PI / 180;
 const $ = id => document.getElementById(id);
 const el = (tag, props, ...kids) => { const e = document.createElement(tag); for (const k in props || {}) { const v = props[k]; if (v === null || v === undefined || v === false) continue; if (k === 'class') e.className = v; else if (k === 'text') e.textContent = v; else if (k.slice(0, 2) === 'on') e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? '' : v); } kids.flat().forEach(c => { if (c !== null && c !== undefined && c !== false) e.append(c); }); return e; };
 const FORMATS = { '16:9': 16 / 9, 'iPhone': 9 / 19.5, 'iPad': 4 / 3, 'Square': 1 };
@@ -986,8 +1000,14 @@ function cutout(img) {
     const push = p => { if (!seen[p] && dist(p * 4) < T) { seen[p] = 1; stack[sp++] = p; } };
     for (let x = 0; x < W; x++) { push(x); push((H - 1) * W + x); } for (let y = 0; y < H; y++) { push(y * W); push(y * W + W - 1); }
     while (sp) { const p = stack[--sp], x = p % W, y = (p / W) | 0; d[p * 4 + 3] = 0; if (x > 0) push(p - 1); if (x < W - 1) push(p + 1); if (y > 0) push(p - W); if (y < H - 1) push(p + W); }
+    /* background shut inside a piece (between fingers, under an arm) is not reached from the edge: clear what is very close to the key */
+    for (let p = 0; p < n; p++) if (!seen[p] && dist(p * 4) < T * 0.6) d[p * 4 + 3] = 0;
   }
   defringe(d, W, H, key, passes);
+  /* despill: a sheet painted on green (or magenta) picks up tinted reflections on the pieces; pull that colour back to neutral */
+  if (passes === 3) { const gk = key[1] - Math.max(key[0], key[2]) > 80, mk = Math.min(key[0], key[2]) - key[1] > 80;
+    if (gk || mk) for (let i = 0; i < d.length; i += 4) { if (!d[i + 3]) continue; const r = d[i], gg = d[i + 1], b = d[i + 2];
+      if (gk) { const m = Math.max(r, b); if (gg > m) d[i + 1] = m + (gg - m) * 0.15; } else { const m = Math.min(r, b); if (m > gg) { const e = (m - gg) * 0.85; d[i] = r - e; d[i + 2] = b - e; } } } }
   g.putImageData(id, x0, y0);
   let bx0 = 1000, by0 = 1000, bx1 = 0, by1 = 0; for (let y = 0; y < H; y += 2) for (let x = 0; x < W; x += 2) if (d[(y * W + x) * 4 + 3] > 60) { bx0 = Math.min(bx0, x); bx1 = Math.max(bx1, x); by0 = Math.min(by0, y); by1 = Math.max(by1, y); }
   if (bx1 <= bx0) { bx0 = 0; by0 = 0; bx1 = W; by1 = H; }
@@ -1359,6 +1379,7 @@ async function importSheet(file, opt) {
     const ch = S.sheetImport, det = ch === 'auto' ? AS.sheetType(n) : { type: ch, tail: n > AS.SHEET[ch].n, exact: n === AS.SHEET[ch].n || n === AS.SHEET[ch].n + 1 };
     let cls = AS.classifySheet(comps, det.type, det.tail), by = 'their position on the sheet';
     if (await getSample()) { try { const c2 = await aiLabels(cut.canvas, comps, det); if (c2) { cls = c2; by = 'Claude'; } } catch (e) { } }
+    if (det.tail && !det.exact && !cls.map.tail) det.tail = false; /* the extra pieces were strays, not a tail */
     const want = AS.SHEET[det.type].n + (det.tail ? 1 : 0);
     step(2, 'done', `${AS.SHEET[det.type].label} rig${det.tail ? ' with a tail' : ''}; pieces named by ${by}` + (det.exact ? '' : `. ${n} pieces is not a standard count (6 or 14, plus 1 for a tail), so the closest type was used`) + (cls.missing.length ? `. Missing: ${cls.missing.join(', ')}` : '') + (cls.extras.length ? `. ${cls.extras.length} piece${cls.extras.length > 1 ? 's' : ''} left out` : ''));
     step(3, 'on'); const rig = AS.assembleSheet(cls, det.type, opt.name || S.sheet.desc || 'Sheet character');

@@ -39,6 +39,13 @@ for (const type of ['simple', 'complex']) for (const tail of [false, true]) {
   const rig = AS.assembleSheet(cls, type, 'Close'); ok(!AS.validateRig(rig).some(n => n.lvl === 'fix'), `close layout ${type} rigs cleanly`);
 }
 for (const f of AS.VIEW_KEYS) for (const ty of ['simple', 'complex']) { const pr = AS.sheetPrompt('a bald space alien', ty, f === 'left', 'photo', true, f); ok(!/\bexactly\b|\d+ (separate )?pieces/.test(pr) && /one single figure/.test(pr) && (pr.match(/\barms?\b/g) || []).length === 2 && !/\bneck piece\b|\bthree\b|\bfour\b/.test(pr), `exploded prompt ${ty} ${f}`); }
+// a stray extra forearm and hand beside the real ones (as Spicy sometimes paints): the real arm is kept, the strays are left out
+{ const o = { head: R(500, 20, 160, 230), torso: R(500, 270, 220, 320) };
+  for (const [sd, sg] of [['l', -1], ['r', 1]]) { o['upper_arm_' + sd] = R(500 + sg * 240, 280, 60, 150); o['lower_arm_' + sd] = R(500 + sg * 250, 445, 52, 140); o['hand_' + sd] = R(500 + sg * 255, 600, 56, 140);
+    o['upper_leg_' + sd] = R(500 + sg * 65, 610, 90, 150); o['lower_leg_' + sd] = R(500 + sg * 65, 775, 75, 140); o['foot_' + sd] = R(500 + sg * 65, 930, 95, 50); }
+  const strays = [R(500 - 175, 520, 52, 140), R(500 - 175, 680, 56, 140)], comps = Object.values(o).concat(strays).sort(() => Math.random() - .5), det = AS.sheetType(comps.length), cls = AS.classifySheet(comps, det.type, det.tail);
+  for (const k in o) ok(cls.map[k] === o[k], 'stray arm: slot ' + k); ok(cls.extras.length === 2 && !cls.map.tail && !cls.missing.length, 'stray arm: strays left out, no tail ' + JSON.stringify(cls.missing));
+  const rig = AS.assembleSheet(cls, det.type, 'Stray'); const pv = id => rig.pieces.find(p => p.id === id).pivot[0], hl = pv('upper_leg_l'), hr = pv('upper_leg_r'); ok(hr - hl >= 220 * 0.28 * 0.5, 'hips apart'); }
 // one piece missing: still rigs
 const tr = sheet('complex', false); delete tr.foot_l; const cs = Object.values(tr), d2 = AS.sheetType(cs.length), c2 = AS.classifySheet(cs, d2.type, d2.tail); console.log('13 pieces ->', d2, 'missing', c2.missing, 'extras', c2.extras.length); AS.validateRig(AS.assembleSheet(c2, d2.type));
 console.log(AS.sheetPrompt('a brown bear in a red knitted scarf', 'complex', true));

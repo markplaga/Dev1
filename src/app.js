@@ -1,6 +1,6 @@
 (() => {
 'use strict';
-const VERSION = '3.1.0', KEY = 'animation-studio.v1', D2R = Math.PI / 180;
+const VERSION = '3.2.0', KEY = 'animation-studio.v1', D2R = Math.PI / 180;
 const $ = id => document.getElementById(id);
 const el = (tag, props, ...kids) => { const e = document.createElement(tag); for (const k in props || {}) { const v = props[k]; if (v === null || v === undefined || v === false) continue; if (k === 'class') e.className = v; else if (k === 'text') e.textContent = v; else if (k.slice(0, 2) === 'on') e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? '' : v); } kids.flat().forEach(c => { if (c !== null && c !== undefined && c !== false) e.append(c); }); return e; };
 const FORMATS = { '16:9': 16 / 9, 'iPhone': 9 / 19.5, 'iPad': 4 / 3, 'Square': 1 };
@@ -168,8 +168,14 @@ function cutout(img) {
     const push = p => { if (!seen[p] && dist(p * 4) < T) { seen[p] = 1; stack[sp++] = p; } };
     for (let x = 0; x < W; x++) { push(x); push((H - 1) * W + x); } for (let y = 0; y < H; y++) { push(y * W); push(y * W + W - 1); }
     while (sp) { const p = stack[--sp], x = p % W, y = (p / W) | 0; d[p * 4 + 3] = 0; if (x > 0) push(p - 1); if (x < W - 1) push(p + 1); if (y > 0) push(p - W); if (y < H - 1) push(p + W); }
+    /* background shut inside a piece (between fingers, under an arm) is not reached from the edge: clear what is very close to the key */
+    for (let p = 0; p < n; p++) if (!seen[p] && dist(p * 4) < T * 0.6) d[p * 4 + 3] = 0;
   }
   defringe(d, W, H, key, passes);
+  /* despill: a sheet painted on green (or magenta) picks up tinted reflections on the pieces; pull that colour back to neutral */
+  if (passes === 3) { const gk = key[1] - Math.max(key[0], key[2]) > 80, mk = Math.min(key[0], key[2]) - key[1] > 80;
+    if (gk || mk) for (let i = 0; i < d.length; i += 4) { if (!d[i + 3]) continue; const r = d[i], gg = d[i + 1], b = d[i + 2];
+      if (gk) { const m = Math.max(r, b); if (gg > m) d[i + 1] = m + (gg - m) * 0.15; } else { const m = Math.min(r, b); if (m > gg) { const e = (m - gg) * 0.85; d[i] = r - e; d[i + 2] = b - e; } } } }
   g.putImageData(id, x0, y0);
   let bx0 = 1000, by0 = 1000, bx1 = 0, by1 = 0; for (let y = 0; y < H; y += 2) for (let x = 0; x < W; x += 2) if (d[(y * W + x) * 4 + 3] > 60) { bx0 = Math.min(bx0, x); bx1 = Math.max(bx1, x); by0 = Math.min(by0, y); by1 = Math.max(by1, y); }
   if (bx1 <= bx0) { bx0 = 0; by0 = 0; bx1 = W; by1 = H; }
@@ -541,6 +547,7 @@ async function importSheet(file, opt) {
     const ch = S.sheetImport, det = ch === 'auto' ? AS.sheetType(n) : { type: ch, tail: n > AS.SHEET[ch].n, exact: n === AS.SHEET[ch].n || n === AS.SHEET[ch].n + 1 };
     let cls = AS.classifySheet(comps, det.type, det.tail), by = 'their position on the sheet';
     if (await getSample()) { try { const c2 = await aiLabels(cut.canvas, comps, det); if (c2) { cls = c2; by = 'Claude'; } } catch (e) { } }
+    if (det.tail && !det.exact && !cls.map.tail) det.tail = false; /* the extra pieces were strays, not a tail */
     const want = AS.SHEET[det.type].n + (det.tail ? 1 : 0);
     step(2, 'done', `${AS.SHEET[det.type].label} rig${det.tail ? ' with a tail' : ''}; pieces named by ${by}` + (det.exact ? '' : `. ${n} pieces is not a standard count (6 or 14, plus 1 for a tail), so the closest type was used`) + (cls.missing.length ? `. Missing: ${cls.missing.join(', ')}` : '') + (cls.extras.length ? `. ${cls.extras.length} piece${cls.extras.length > 1 ? 's' : ''} left out` : ''));
     step(3, 'on'); const rig = AS.assembleSheet(cls, det.type, opt.name || S.sheet.desc || 'Sheet character');
