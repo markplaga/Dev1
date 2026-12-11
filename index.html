@@ -800,22 +800,27 @@ function classifySheet(comps, type, tail) {
   if (tail && !map.tail && comps.length === sheetSlots(type, tail).length) take('tail', rest().pop());
   const exact = comps.length === sheetSlots(type, tail).length; return { map, extras: rest(), missing: sheetSlots(type, tail).filter(s => !map[s] && (s !== 'tail' || exact)) };
 }
+/* Left and right x of a closed outline at height y. */
+function hullSpan(poly, y) { if (!poly || poly.length < 3) return null; let a = Infinity, b = -Infinity; for (let i = 0; i < poly.length; i++) { const p = poly[i], q = poly[(i + 1) % poly.length]; if ((p[1] - y) * (q[1] - y) > 0 || p[1] === q[1]) continue; const x = p[0] + (q[0] - p[0]) * (y - p[1]) / (q[1] - p[1]); a = Math.min(a, x); b = Math.max(b, x); } return a < b ? [a, b] : null; }
 /* Bring the pieces together: each piece's top joint moves onto its parent's socket. Four layers, torso in front. */
 function assembleSheet(cls, type, name) {
   const m = cls.map, T = SHEET[type], t = m.torso, place = { torso: { dx: 0, dy: 0 } }, P = [];
   const topA = c => [c.top.cx, c.y0 + Math.min(c.top.w * 0.5, c.h * 0.25)], botA = c => [c.bot.cx, c.y1 - Math.min(c.bot.w * 0.5, c.h * 0.25)];
   const hx = (t.hp.x0 + t.hp.x1) / 2, hw = t.hp.x1 - t.hp.x0, hipY = t.y1 - t.h * 0.1, neckS = [t.top.cx, t.y0 + t.h * 0.06];
+  /* Legs: the hip joints sit up inside the torso, where it is still full width, so the top of each thigh tucks behind the torso;
+     each thigh's outer edge lines up with the torso's side there. The narrow crotch at the bottom is not used. */
+  const legY = t.y0 + t.h * 0.8, span = hullSpan(t.hull, legY) || [t.x0, t.x1];
   P.push({ id: 'torso', parent: null, role: 'waist', side: 'center', layer: 4, comp: t, d: place.torso, pivot: [hx, hipY], depth: 0 });
   const add = (slot, par, role, side, layer, anchor, socket) => { const pp = place[par], pv = [socket[0] + pp.dx, socket[1] + pp.dy]; place[slot] = { dx: pv[0] - anchor[0], dy: pv[1] - anchor[1] }; const depth = P.find(q => q.id === par).depth + 1; P.push({ id: slot, parent: par, role, side, layer: role === 'extra' ? 1 : role === 'neck' ? 5 : role === 'head' ? 6 : Math.max(1, 4 - depth), comp: m[slot], d: place[slot], pivot: pv, depth }); };
   const chin = c => [c.bot.cx, c.y1 - c.h * 0.1];
   /* Each hip sits where its thigh hangs on the sheet, kept inside the torso, and never closer to the middle than half a thigh,
      so the legs hang side by side instead of crossing. The narrow crotch of the torso is not used for this. */
-  const hipOff = c => clamp(Math.max(Math.abs(c.top.cx - t.cx), c.top.w * 0.5), t.w * 0.14, t.w * 0.38);
+  const hipOff = c => { const half = Math.min(c.top.w, c.w) / 2, edge = sign => (sign < 0 ? hx - span[0] : span[1] - hx); return { l: clamp(edge(-1) - half, half * 0.8, t.w * 0.4), r: clamp(edge(1) - half, half * 0.8, t.w * 0.4) }; };
   if (m.neck) { add('neck', 'torso', 'neck', 'center', 2, [m.neck.bot.cx, m.neck.y1 - m.neck.h * 0.25], neckS); if (m.head) add('head', 'neck', 'head', 'center', 3, chin(m.head), [m.neck.top.cx, m.neck.y0 + m.neck.h * 0.25]); }
   /* the head is one piece with its neck: it turns at the base of the neck */
   else if (m.head) add('head', 'torso', 'neck', 'center', 2, botA(m.head), neckS);
   for (const [sd, sign, side] of [['l', -1, 'left'], ['r', 1, 'right']]) {
-    const chains = [[T.arm, ['shoulder', 'elbow', 'wrist'], c => [sign < 0 ? t.sh.x0 + c.top.w * 0.3 : t.sh.x1 - c.top.w * 0.3, t.y0 + t.h * 0.16]], [T.leg, ['hip', 'knee', 'ankle'], c => [hx + sign * hipOff(c), hipY]]];
+    const chains = [[T.arm, ['shoulder', 'elbow', 'wrist'], c => [sign < 0 ? t.sh.x0 + c.top.w * 0.3 : t.sh.x1 - c.top.w * 0.3, t.y0 + t.h * 0.16]], [T.leg, ['hip', 'knee', 'ankle'], c => [hx + sign * hipOff(c)[sign < 0 ? 'l' : 'r'], legY]]];
     for (const [slots, roles, first] of chains) { let prev = 'torso', i = 0; for (const s of slots) { const slot = s + '_' + sd, c = m[slot]; if (!c) continue; add(slot, prev, roles[i], side, i === 0 ? 2 : 3, topA(c), prev === 'torso' ? first(c) : botA(m[prev])); prev = slot; i++; } }
   }
   if (m.tail) add('tail', 'torso', 'extra', 'center', 1, [m.tail.x0 + m.tail.w * 0.1, m.tail.left.cy], [hx + hw * 0.3, t.y1 - t.h * 0.18]);
