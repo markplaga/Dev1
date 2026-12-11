@@ -94,7 +94,7 @@ function prepRig(rig) {
   rig.areaG = rig.pieces.reduce((a, p) => a + p.area, 0);
   return rig;
 }
-function rawRig(rig) { return { name: rig.name, ol: rig.ol, notes: rig.notes || '', image: rig.image || undefined, sheet: rig.sheet || undefined, sheetLayers: rig.sheetLayers || undefined, sheetType: rig.sheetType || undefined, pieces: rig.pieces.map(p => ({ tex: p.tex, tx: p.tx, ty: p.ty, tw: p.tw, th: p.th, layer: p.layer, front: p.front || undefined, id: p.id, parent: p.parent, role: p.role, side: p.side, pivot: p.pivot.map(Math.round), z: p.z, range: p.range, shapes: p.shapes, outline: (rig.image || rig.sheet || p.clip) ? p.outline : undefined, clip: p.clip || undefined, target: p.target ? p.target.map(Math.round) : undefined, jointSet: p.jointSet || undefined, manual: p.manual || undefined, notes: p.notes || undefined })) }; }
+function rawRig(rig) { return { name: rig.name, ol: rig.ol, notes: rig.notes || '', image: rig.image || undefined, sheet: rig.sheet || undefined, sheetLayers: rig.sheetLayers || undefined, sheetType: rig.sheetType || undefined, pieces: rig.pieces.map(p => ({ tex: p.tex, tx: p.tx, ty: p.ty, tw: p.tw, th: p.th, layer: p.layer, front: p.front || undefined, ball: p.ball || undefined, id: p.id, parent: p.parent, role: p.role, side: p.side, pivot: p.pivot.map(Math.round), z: p.z, range: p.range, shapes: p.shapes, outline: (rig.image || rig.sheet || p.clip) ? p.outline : undefined, clip: p.clip || undefined, target: p.target ? p.target.map(Math.round) : undefined, jointSet: p.jointSet || undefined, manual: p.manual || undefined, notes: p.notes || undefined })) }; }
 function tiers(rig) {
   const has = r => rig.pieces.some(p => p.role === r), t = (a, b, c) => has(c) ? 3 : has(b) ? 2 : has(a) ? 1 : 0;
   const arms = t('shoulder', 'elbow', 'wrist'), legs = t('hip', 'knee', 'ankle');
@@ -213,7 +213,7 @@ function snapTargets(rig, p) {
 function duplicatePiece(rig, p) {
   if (!p || p === rig.root) return null; const list = descendants(rig, p), map = {}, taken = new Set(rig.pieces.map(q => q.id));
   const fresh = id => { const base = id.replace(/_copy\d*$/, ''); let n = base + '_copy', i = 2; while (taken.has(n)) n = base + '_copy' + (i++); taken.add(n); return n; };
-  const made = list.map(q => { const c = {}; for (const k of ['role', 'side', 'layer', 'z', 'clip', 'manual', 'notes', 'tex', 'tw', 'th', 'tx', 'ty', 'jointSet']) if (q[k] !== undefined) c[k] = q[k]; c.id = map[q.id] = fresh(q.id); c.pivot = q.pivot.slice(); c.outline = q.outline.map(a => a.slice()); c.range = q.range.slice(); c.shapes = JSON.parse(JSON.stringify(q.shapes || [])); if (q.target && q !== p) c.target = q.target.slice(); if (q.sprite) c.sprite = Object.assign({}, q.sprite); return [c, q]; });
+  const made = list.map(q => { const c = {}; for (const k of ['role', 'side', 'layer', 'z', 'clip', 'manual', 'notes', 'tex', 'tw', 'th', 'tx', 'ty', 'jointSet', 'ball']) if (q[k] !== undefined) c[k] = q[k]; c.id = map[q.id] = fresh(q.id); c.pivot = q.pivot.slice(); c.outline = q.outline.map(a => a.slice()); c.range = q.range.slice(); c.shapes = JSON.parse(JSON.stringify(q.shapes || [])); if (q.target && q !== p) c.target = q.target.slice(); if (q.sprite) c.sprite = Object.assign({}, q.sprite); return [c, q]; });
   for (const [c, q] of made) { c.parent = q === p ? p.parent : map[q.parent]; rig.pieces.push(c); }
   prepRig(rig); const root = rig.byId[map[p.id]]; movePiece(rig, root, 30, 30); prepRig(rig); return root;
 }
@@ -248,7 +248,7 @@ function renamePiece(rig, p, name) {
 function scalePiece(rig, p, f) {
   if (!p || (p.shapes || []).length || typeof p.tx !== 'number' || !(f > 0)) return false; const b = bbox(p.outline), big = Math.max(b.w, b.h) * f; if (big < 12 || big > 1600) return false;
   const c = p.pivot, sc = a => [c[0] + (a[0] - c[0]) * f, c[1] + (a[1] - c[1]) * f], same = p.hull === p.outline, o = sc([p.tx, p.ty]);
-  p.outline = p.outline.map(sc); p.hull = same ? p.outline : p.hull.map(sc); p.tx = o[0]; p.ty = o[1]; p.tw *= f; p.th *= f; if (p.sprite) { p.sprite.x = p.tx; p.sprite.y = p.ty; p.sprite.w = p.tw; p.sprite.h = p.th; }
+  p.outline = p.outline.map(sc); p.hull = same ? p.outline : p.hull.map(sc); p.tx = o[0]; p.ty = o[1]; p.tw *= f; p.th *= f; if (p.ball) p.ball *= f; if (p.sprite) { p.sprite.x = p.tx; p.sprite.y = p.ty; p.sprite.w = p.tw; p.sprite.h = p.th; }
   prepRig(rig); return true;
 }
 /* A new piece from a separate picture. o.w and o.h are the picture's size, o.hull its outline in the picture's own pixels.
@@ -726,10 +726,15 @@ function endCut(rig, p) {
   if (!rig.sheet || !NEXT[p.role]) return null; const c = rig.pieces.find(q => q.parent === p.id && q.role === NEXT[p.role]);
   if (!c || !((c.z !== undefined ? c.z : c.layer) < (p.z !== undefined ? p.z : p.layer))) return null;
   const dx = c.pivot[0] - p.pivot[0], dy = c.pivot[1] - p.pivot[1], l = Math.hypot(dx, dy); if (l < 1) return null; const ux = dx / l, uy = dy / l;
-  /* only the hollow tip goes: the cut sits a third of the way from the joint to the piece's end, so the piece still overlaps
-     the one behind it and the joint keeps its rounded shape */
-  let e = 0; for (const q of p.outline || []) e = Math.max(e, (q[0] - c.pivot[0]) * ux + (q[1] - c.pivot[1]) * uy); const k = e * 0.33;
-  return [c.pivot[0] + ux * k, c.pivot[1] + uy * k, ux, uy];
+  return tipCut(p, ux, uy);
+}
+/* Only the hollow tip goes. The joint sat a quarter of the piece's length in from its end (at most half its width); the cut
+   sits a third of that from the joint, so the piece still overlaps the one behind it and the joint keeps its rounded shape.
+   It is measured from the piece's own end, so it is the same wherever the joint point is. */
+function tipCut(p, ux, uy) {
+  const o = p.outline || []; if (o.length < 3) return null; let t = -Infinity, b = Infinity, w0 = Infinity, w1 = -Infinity;
+  for (const q of o) { const a = q[0] * ux + q[1] * uy, w = -q[0] * uy + q[1] * ux; t = Math.max(t, a); b = Math.min(b, a); w0 = Math.min(w0, w); w1 = Math.max(w1, w); }
+  const k = t - Math.min((w1 - w0) * 0.5, (t - b) * 0.25) * 0.67; return [ux * k, uy * k, ux, uy];
 }
 /* Where a pelvis piece goes under its torso: centred under the torso's bottom, overlapping it by a little, so the two read as
    one body. Returns the shift to apply to the pelvis. */
@@ -740,12 +745,23 @@ function topCut(rig, p) {
   if (!rig.sheet || !p.parent) return null; const q = rig.pieces.find(x => x.id === p.parent); if (!q || NEXT[q.role] !== p.role) return null;
   if (!((q.z !== undefined ? q.z : q.layer) < (p.z !== undefined ? p.z : p.layer))) return null;
   const dx = p.pivot[0] - q.pivot[0], dy = p.pivot[1] - q.pivot[1], l = Math.hypot(dx, dy); if (l < 1) return null; const ux = -dx / l, uy = -dy / l;
-  let e = 0; for (const v of p.outline || []) e = Math.max(e, (v[0] - p.pivot[0]) * ux + (v[1] - p.pivot[1]) * uy); const k = e * 0.33;
-  return [p.pivot[0] + ux * k, p.pivot[1] + uy * k, ux, uy];
+  return tipCut(p, ux, uy);
 }
 /* Left and right x of a closed outline at height y. */
 function hullSpan(poly, y) { if (!poly || poly.length < 3) return null; let a = Infinity, b = -Infinity; for (let i = 0; i < poly.length; i++) { const p = poly[i], q = poly[(i + 1) % poly.length]; if ((p[1] - y) * (q[1] - y) > 0 || p[1] === q[1]) continue; const x = p[0] + (q[0] - p[0]) * (y - p[1]) / (q[1] - p[1]); a = Math.min(a, x); b = Math.max(b, x); } return a < b ? [a, b] : null; }
 /* Bring the pieces together: each piece's top joint moves onto its parent's socket. Four layers, torso in front. */
+/* Top and bottom y of a closed outline at x. */
+function hullVSpan(poly, x) { const sw = (poly || []).map(q => [q[1], q[0]]), r = hullSpan(sw, x); return r; }
+/* Ball joint of a sheet piece: an unseen ball as wide as the piece's end, centred on the middle of the edge that faces its
+   parent. Its centre is the joint. The ball sits inside the end of the parent piece, so the joint turns around a point hidden
+   in the receiving limb. A head's ball is neck-sized: half the width of its lower end. Returns [x, y, radius]. */
+function outPoint(c, dir) {
+  if (dir === 'left') { const v = hullSpan(c.hull, c.left.cy), x0 = v ? v[0] : c.x0, hs = hullVSpan(c.hull, x0 + c.w * 0.06), r = Math.max(4, (hs ? hs[1] - hs[0] : c.h * 0.5) / 2); return [x0, c.left.cy, r]; }
+  const x = dir === 'up' ? c.top.cx : c.bot.cx, v = hullVSpan(c.hull, x), e = v ? (dir === 'up' ? v[0] : v[1]) : (dir === 'up' ? c.y0 : c.y1), sg = dir === 'up' ? -1 : 1;
+  const hs = hullSpan(c.hull, e - sg * c.h * 0.06), r = Math.max(4, Math.min((hs ? hs[1] - hs[0] : (dir === 'up' ? c.top.w : c.bot.w)) / 2 * (dir === 'down' ? 0.5 : 1), c.h * 0.35));
+  return [x, e, r]; }
+/* Half the width of a piece near its lower end, at most a third of its height */
+function endR(c) { const v = hullVSpan(c.hull, c.bot.cx), e = v ? v[1] : c.y1, hs = hullSpan(c.hull, e - c.h * 0.06); return Math.max(4, Math.min((hs ? hs[1] - hs[0] : c.bot.w) / 2, c.h * 0.35)); }
 function assembleSheet(cls, type, name) {
   const m = cls.map, T = SHEET[type], t = m.torso, place = { torso: { dx: 0, dy: 0 } }, P = [];
   const topA = c => [c.top.cx, c.y0 + Math.min(c.top.w * 0.5, c.h * 0.25)], botA = c => [c.bot.cx, c.y1 - Math.min(c.bot.w * 0.5, c.h * 0.25)];
@@ -754,25 +770,29 @@ function assembleSheet(cls, type, name) {
      each thigh's outer edge lines up with the torso's side there. The narrow crotch at the bottom is not used. */
   const legY = t.y0 + t.h * 0.8, span = hullSpan(t.hull, legY) || [t.x0, t.x1];
   P.push({ id: 'torso', parent: null, role: 'waist', side: 'center', layer: 4, comp: t, d: place.torso, pivot: [hx, hipY], depth: 0 });
-  const add = (slot, par, role, side, layer, anchor, socket) => { const pp = place[par], pv = [socket[0] + pp.dx, socket[1] + pp.dy]; place[slot] = { dx: pv[0] - anchor[0], dy: pv[1] - anchor[1] }; const depth = P.find(q => q.id === par).depth + 1; P.push({ id: slot, parent: par, role, side, layer: role === 'extra' ? 1 : role === 'neck' ? 5 : role === 'head' ? 6 : Math.max(1, 4 - depth), comp: m[slot], d: place[slot], pivot: pv, depth }); };
+  const add = (slot, par, role, side, layer, anchor, socket, dir) => { const pp = place[par], at = [socket[0] + pp.dx, socket[1] + pp.dy]; place[slot] = { dx: at[0] - anchor[0], dy: at[1] - anchor[1] }; const op = outPoint(m[slot], dir || 'up'), pv = [op[0] + place[slot].dx, op[1] + place[slot].dy], ball = op[2]; const depth = P.find(q => q.id === par).depth + 1; P.push({ id: slot, parent: par, role, side, ball, layer: role === 'extra' ? 1 : role === 'neck' ? 5 : role === 'head' ? 6 : Math.max(1, 4 - depth), comp: m[slot], d: place[slot], pivot: pv, depth }); };
   const chin = c => [c.bot.cx, c.y1 - c.h * 0.1];
   /* Each hip sits where its thigh hangs on the sheet, kept inside the torso, and never closer to the middle than half a thigh,
      so the legs hang side by side instead of crossing. The narrow crotch of the torso is not used for this. */
   const hipOff = c => { const half = Math.min(c.top.w, c.w) / 2, edge = sign => (sign < 0 ? hx - span[0] : span[1] - hx); return { l: clamp(edge(-1) - half, half * 0.8, t.w * 0.4), r: clamp(edge(1) - half, half * 0.8, t.w * 0.4) }; };
-  if (m.neck) { add('neck', 'torso', 'neck', 'center', 2, [m.neck.bot.cx, m.neck.y1 - m.neck.h * 0.25], neckS); if (m.head) add('head', 'neck', 'head', 'center', 3, chin(m.head), [m.neck.top.cx, m.neck.y0 + m.neck.h * 0.25]); }
+  if (m.neck) { add('neck', 'torso', 'neck', 'center', 2, [m.neck.bot.cx, m.neck.y1 - m.neck.h * 0.25], neckS, 'down'); if (m.head) add('head', 'neck', 'head', 'center', 3, chin(m.head), [m.neck.top.cx, m.neck.y0 + m.neck.h * 0.25], 'down'); }
   /* the head is one piece with its neck: it turns at the base of the neck */
-  else if (m.head) add('head', 'torso', 'neck', 'center', 2, botA(m.head), neckS);
+  else if (m.head) add('head', 'torso', 'neck', 'center', 2, botA(m.head), neckS, 'down');
   for (const [sd, sign, side] of [['l', -1, 'left'], ['r', 1, 'right']]) {
     const chains = [[T.arm, ['shoulder', 'elbow', 'wrist'], c => [sign < 0 ? t.sh.x0 + c.top.w * 0.3 : t.sh.x1 - c.top.w * 0.3, t.y0 + t.h * 0.16]], [T.leg, ['hip', 'knee', 'ankle'], c => [hx + sign * hipOff(c)[sign < 0 ? 'l' : 'r'], legY]]];
-    for (const [slots, roles, first] of chains) { let prev = 'torso', i = 0; for (const s of slots) { const slot = s + '_' + sd, c = m[slot]; if (!c) continue; add(slot, prev, roles[i], side, i === 0 ? 2 : 3, topA(c), prev === 'torso' ? first(c) : botA(m[prev])); prev = slot; i++; } }
+    for (const [slots, roles, first] of chains) { let prev = 'torso', i = 0; for (const s of slots) { const slot = s + '_' + sd, c = m[slot]; if (!c) continue; if (prev === 'torso') add(slot, prev, roles[i], side, i === 0 ? 2 : 3, topA(c), first(c));
+        /* elbow, wrist, knee, ankle: the ball sits wholly inside the end of the piece above, as deep as the two pieces always
+           overlapped, so the character keeps its proportions and the joint turns around a point inside the receiving limb */
+        else { const op = outPoint(c, 'up'), pc = m[prev], v = hullVSpan(pc.hull, pc.bot.cx), inset = Math.max(Math.min(pc.bot.w * 0.5, pc.h * 0.25) + Math.min(c.top.w * 0.5, c.h * 0.25), op[2]); add(slot, prev, roles[i], side, 3, [op[0], op[1]], [pc.bot.cx, (v ? v[1] : pc.y1) - inset]); }
+        prev = slot; i++; } }
   }
-  if (m.tail) add('tail', 'torso', 'extra', 'center', 1, [m.tail.x0 + m.tail.w * 0.1, m.tail.left.cy], [hx + hw * 0.3, t.y1 - t.h * 0.18]);
+  if (m.tail) add('tail', 'torso', 'extra', 'center', 1, [m.tail.x0 + m.tail.w * 0.1, m.tail.left.cy], [hx + hw * 0.3, t.y1 - t.h * 0.18], 'left');
   /* A forearm that would hang behind the torso (a big belly is wider than the shoulders) is drawn in front of it, with its hand */
   for (const sd of ['l', 'r']) { const fa = P.find(p => p.id === 'lower_arm_' + sd); if (!fa) continue; const cx = fa.comp.cx + fa.d.dx, cy = fa.comp.cy + fa.d.dy, sp = hullSpan(t.hull, cy), m = fa.comp.w * 0.5;
     if (sp && cx > sp[0] + m && cx < sp[1] - m) for (const p of P) if (p.id === 'lower_arm_' + sd || p.id === 'hand_' + sd) { p.layer = 5; p.front = true; } }
   let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const p of P) { x0 = Math.min(x0, p.comp.x0 + p.d.dx); y0 = Math.min(y0, p.comp.y0 + p.d.dy); x1 = Math.max(x1, p.comp.x1 + p.d.dx); y1 = Math.max(y1, p.comp.y1 + p.d.dy); }
   const s = Math.min(900 / Math.max(1, x1 - x0), 900 / Math.max(1, y1 - y0)), ox = 500 - (x0 + x1) / 2 * s, oy = 955 - y1 * s, G = (q, d) => [(q[0] + d.dx) * s + ox, (q[1] + d.dy) * s + oy], Z = { dx: 0, dy: 0 };
-  return { name: String(name || 'Sheet character').slice(0, 40), notes: `${SHEET[type].label} parts-sheet rig.`, sheet: true, sheetLayers: 3, sheetType: type, pieces: P.map(p => { const o = G([p.comp.x0, p.comp.y0], p.d); return { id: p.id, parent: p.parent, role: p.role, side: p.side, layer: p.layer, front: p.front || undefined, z: p.layer - p.depth * 0.001, pivot: G(p.pivot, Z), outline: p.comp.hull.map(q => G(q, p.d).map(Math.round)), tx: o[0], ty: o[1], tw: p.comp.w * s, th: p.comp.h * s, comp: p.comp, shapes: [] }; }) };
+  return { name: String(name || 'Sheet character').slice(0, 40), notes: `${SHEET[type].label} parts-sheet rig.`, sheet: true, sheetLayers: 3, sheetType: type, pieces: P.map(p => { const o = G([p.comp.x0, p.comp.y0], p.d); return { id: p.id, parent: p.parent, role: p.role, side: p.side, layer: p.layer, front: p.front || undefined, z: p.layer - p.depth * 0.001, pivot: G(p.pivot, Z), target: p.parent ? G(p.pivot, Z) : undefined, jointSet: p.parent ? true : undefined, ball: p.ball ? +(p.ball * s).toFixed(1) : undefined, outline: p.comp.hull.map(q => G(q, p.d).map(Math.round)), tx: o[0], ty: o[1], tw: p.comp.w * s, th: p.comp.h * s, comp: p.comp, shapes: [] }; }) };
 }
 
 return { pelvisShift, endCut, topCut, REST_Y, CHAR_H, FLOOR_Y, RANGE, ROLES, clamp, lerp, sgn, defaultRange, mul, apply, rotAbout, bbox, centroid, polyArea, path, drawShape, cleanShape, prepRig, rawRig, tiers, validateRig, sanitizeRig, rigSpec, solve, lowOf, finalize, compile, decompile, sampleTrack, poseAt, fullPose, retarget, bandFor, peaks, checkAnimation, template, matchTemplate, tweak, matchTweak, concat, TPL, directorPrompt, revisePrompt, designPrompt, scenePrompt, rigPrompt, checkPrompt, buildCharacter, CAST, SCENES, convexHull, duplicatePiece, mirrorPiece, targetOf, VIEWS, VIEW_KEYS, FACES, facingAt, sheetPrompts, movePiece, descendants, pieceEnds, attachPiece, assembleRig, snapTargets, removePiece, reparentPiece, renamePiece, scalePiece, addPiece, relayer, rigEditPrompt, applyRigOps, STYLES, SHEET, sheetSlots, sheetType, sheetPrompt, sheetLabelPrompt, classifySheet, assembleSheet, cleanScene, drawScene };

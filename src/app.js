@@ -1,6 +1,6 @@
 (() => {
 'use strict';
-const VERSION = '3.7.0', KEY = 'animation-studio.v1', D2R = Math.PI / 180;
+const VERSION = '3.8.0', KEY = 'animation-studio.v1', D2R = Math.PI / 180;
 const $ = id => document.getElementById(id);
 const el = (tag, props, ...kids) => { const e = document.createElement(tag); for (const k in props || {}) { const v = props[k]; if (v === null || v === undefined || v === false) continue; if (k === 'class') e.className = v; else if (k === 'text') e.textContent = v; else if (k.slice(0, 2) === 'on') e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? '' : v); } kids.flat().forEach(c => { if (c !== null && c !== undefined && c !== false) e.append(c); }); return e; };
 const FORMATS = { '16:9': 16 / 9, 'iPhone': 9 / 19.5, 'iPad': 4 / 3, 'Square': 1 };
@@ -560,7 +560,7 @@ async function paintFourViews() {
   let made = 0; const gid = uid();
   for (let i = 3; i >= 0; i--) { try { keepSheet(`${base}-${AS.VIEWS[i][0]}`, await blobData(blobs[i]), prompts[i]); } catch (e) { } }
   for (let i = 0; i < 4; i++) {
-    S.steps[i + 1].state = 'on'; render(); const o = { sub: true, name: `${base}-${AS.VIEWS[i][0]}`, type: sh.type, tail: sh.tail };
+    S.steps[i + 1].state = 'on'; render(); const o = { sub: true, review: i === 0, name: `${base}-${AS.VIEWS[i][0]}`, type: sh.type, tail: sh.tail };
     try { const n0 = S.profiles.length; await importSheet(blobs[i], o); if (S.profiles.length > n0) { const np = S.profiles[S.profiles.length - 1]; np.group = gid; np.view = AS.VIEWS[i][0]; } S.steps[i + 1].state = 'done'; S.steps[i + 1].extra = o.summary; made++; } catch (e) { S.steps[i + 1].state = 'bad'; S.steps[i + 1].extra = explain(e); }
   }
   S.busy = false; if (made) { S.act = { list: 'builtin', id: 'idle' }; useAnim(AS.template('idle')); } store(); resize(); render();
@@ -593,13 +593,14 @@ async function importSheet(file, opt) {
   if (!opt.sub) S.stepsFor = 'sheet'; if (!opt.sub) S.steps = ['Cut out the background', 'Separate the pieces', 'Recognize each piece and the rig type', 'Bring the pieces together, rig and layer them', 'Validate the rig'].map(t => ({ t, state: '' })); step(0, 'on');
   try {
     const url = URL.createObjectURL(file), img = await loadImg(url), cut = cutout(img); URL.revokeObjectURL(url); step(0, 'done'); step(1, 'on');
-    const { comps, dropped } = labelPieces(cut.canvas), n = comps.length;
+    const lab = labelPieces(cut.canvas), dropped = lab.dropped, skip = (opt.skip || []).filter(i => i < lab.comps.length), comps = lab.comps.filter((c, i) => !skip.includes(i)), n = comps.length;
     if (n < 3) throw { code: 'too_few_pieces', message: `Only ${n} separate piece${n === 1 ? ' was' : 's were'} found. Pieces must not touch each other, and the background must be transparent or one flat colour.` };
-    step(1, 'done', `${n} pieces` + (dropped ? `, ${dropped} specks ignored` : '')); step(2, 'on');
+    step(1, 'done', `${n} pieces` + (skip.length ? `, ${skip.length} erased by you` : '') + (dropped ? `, ${dropped} specks ignored` : '')); step(2, 'on');
     const ch = opt.type || S.sheetImport, det = ch === 'auto' ? AS.sheetType(n) : { type: ch, tail: opt.tail !== undefined ? opt.tail : n > AS.SHEET[ch].n, exact: n === AS.SHEET[ch].n || n === AS.SHEET[ch].n + 1 };
     let cls = AS.classifySheet(comps, det.type, det.tail), by = 'their position on the sheet';
     if (await getSample()) { try { const c2 = await aiLabels(cut.canvas, comps, det); if (c2) { cls = c2; by = 'Claude'; } } catch (e) { } }
     if (det.tail && !cls.map.tail && (!det.exact || cls.map.pelvis)) det.tail = false; /* the extra piece was a stray or a pelvis, not a tail */
+    const used = {}; for (const k in cls.map) { const i = lab.comps.indexOf(cls.map[k]); if (i >= 0) used[i] = k; }
     if (cls.map.pelvis) { cls.map.torso = joinPelvis(cls.map.torso, cls.map.pelvis); delete cls.map.pelvis; }
     const want = AS.SHEET[det.type].n + (det.tail ? 1 : 0);
     step(2, 'done', `${AS.SHEET[det.type].label} rig${det.tail ? ' with a tail' : ''}; pieces named by ${by}` + (det.exact ? '' : `. ${n} pieces is not a standard count (6 or 14, plus 1 for a tail), so the closest type was used`) + (cls.missing.length ? `. Missing: ${cls.missing.join(', ')}` : '') + (cls.extras.length ? `. ${cls.extras.length} piece${cls.extras.length > 1 ? 's' : ''} left out` : ''));
@@ -607,11 +608,36 @@ async function importSheet(file, opt) {
     trimRim(rig.pieces.find(p => p.id === 'torso'));
     for (const p of rig.pieces) { p.tex = p.comp.tex.toDataURL('image/png'); p.sprite = { c: p.comp.tex, x: p.tx, y: p.ty, w: p.tw, h: p.th }; delete p.comp; }
     step(3, 'done', 'Back to front: 1 hands, feet and tail, 2 lower limbs, 3 upper limbs, 4 torso, 5 head'); step(4, 'on');
-    S.rigNotes = AS.validateRig(rig); addProfile(rig); const t = AS.tiers(rig); opt.summary = `${AS.SHEET[det.type].label} rig, ${rig.pieces.length} of ${want} pieces` + (cls.missing.length ? `, missing ${cls.missing.join(', ')}` : ''); step(4, 'done', `${rig.pieces.length} of ${want} pieces rigged; arms Tier ${t.arms}, legs Tier ${t.legs}`);
+    S.rigNotes = AS.validateRig(rig); const old = opt.replace && S.profiles.find(q => q.id === opt.replace), prof = old || addProfile(rig);
+    if (old) { rig.name = old.rig.name; old.rig = rig; old.pose = {}; S.cur = S.profiles.indexOf(old); S.sel = null; }
+    if (!opt.sub || opt.review) S.review = { file, opt: Object.assign({}, opt, { skip: undefined, replace: undefined, summary: undefined }), canvas: cut.canvas, comps: lab.comps, skip, used, marks: [], profile: prof.id };
+    const t = AS.tiers(rig); opt.summary = `${AS.SHEET[det.type].label} rig, ${rig.pieces.length} of ${want} pieces` + (cls.missing.length ? `, missing ${cls.missing.join(', ')}` : ''); step(4, 'done', `${rig.pieces.length} of ${want} pieces rigged; arms Tier ${t.arms}, legs Tier ${t.legs}`);
     S.act = { list: 'builtin', id: 'idle' }; useAnim(AS.template('idle')); say('app', `${rig.name} is rigged from its parts sheet. Check the joints in the Rig tab, then tell the Director what to do.`); resize();
   } catch (e) { if (opt.sub) throw e; const i = S.steps.findIndex(s => s.state === 'on'); step(i < 0 ? 0 : i, 'bad', explain(e)); }
   finally { if (!opt.sub) { S.busy = false; store(); render(); } }
 }
+/* Strike out extra pieces: the cut-out sheet with every piece outlined and named. Tap a piece to mark it; the marked pieces are
+   erased and the same character is rigged again from what is left. */
+function reviewPanel() {
+  const R = S.review; if (!R || !S.profiles.some(q => q.id === R.profile)) return null;
+  let bx0 = 1e9, by0 = 1e9, bx1 = -1e9, by1 = -1e9; for (const c of R.comps) { bx0 = Math.min(bx0, c.x0); by0 = Math.min(by0, c.y0); bx1 = Math.max(bx1, c.x1); by1 = Math.max(by1, c.y1); }
+  const pad = 20; bx0 = Math.max(0, bx0 - pad); by0 = Math.max(0, by0 - pad); bx1 = Math.min(1000, bx1 + pad); by1 = Math.min(1000, by1 + pad);
+  const k = 1000 / Math.max(bx1 - bx0, by1 - by0), W = Math.round((bx1 - bx0) * k), H = Math.round((by1 - by0) * k), N = 1000;
+  const cv = el('canvas', { width: W, height: H, class: 'review', 'aria-label': 'Pieces of the parts sheet. Tap a piece to mark it as extra.', style: `width:100%;max-width:${Math.round(560 * W / H)}px;aspect-ratio:${W}/${H};display:block;margin:8px 0;border:1px solid var(--line);border-radius:6px;background:repeating-conic-gradient(#eee 0 25%,#fff 0 50%) 0 0/20px 20px;cursor:pointer` });
+  const g = cv.getContext('2d'); g.setTransform(k, 0, 0, k, -bx0 * k, -by0 * k); g.drawImage(R.canvas, 0, 0, N, N); g.font = `700 ${Math.round(24 / k)}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+  R.comps.forEach((c, i) => { const gone = R.skip.includes(i), mk = R.marks.includes(i), name = R.used[i], col = mk ? '#d0021b' : gone ? '#888' : name ? '#0f7f78' : '#a86400';
+    if (gone) { g.save(); g.globalAlpha = 0.75; g.fillStyle = '#fff'; g.beginPath(); AS.path(g, c.hull, false, true); g.fill(); g.restore(); }
+    g.beginPath(); AS.path(g, c.hull, false, true); g.setLineDash(name && !mk ? [] : [8 / k, 6 / k]); g.lineWidth = (mk ? 5 : 2.5) / k; g.strokeStyle = col; g.stroke(); g.setLineDash([]);
+    if (mk) { g.beginPath(); g.moveTo(c.x0, c.y0); g.lineTo(c.x1, c.y1); g.moveTo(c.x1, c.y0); g.lineTo(c.x0, c.y1); g.lineWidth = 5 / k; g.stroke(); }
+    const t = mk ? 'erase' : gone ? 'erased' : name ? name.replace(/_/g, ' ') : 'left out', w = g.measureText(t).width + 12 / k, cx = (c.x0 + c.x1) / 2, cy = (c.y0 + c.y1) / 2;
+    g.fillStyle = 'rgba(255,255,255,.88)'; g.fillRect(cx - w / 2, cy - 15 / k, w, 30 / k); g.fillStyle = col; g.fillText(t, cx, cy); });
+  cv.addEventListener('click', e => { const b = cv.getBoundingClientRect(), pt = [bx0 + (e.clientX - b.left) / b.width * (bx1 - bx0), by0 + (e.clientY - b.top) / b.height * (by1 - by0)];
+    let hit = -1, best = Infinity; R.comps.forEach((c, i) => { if (R.skip.includes(i)) return; if (inPoly(pt, c.hull) && c.area < best) { best = c.area; hit = i; } }); if (hit < 0) return;
+    R.marks = R.marks.includes(hit) ? R.marks.filter(i => i !== hit) : R.marks.concat(hit); render(); });
+  const redo = skip => importSheet(R.file, Object.assign({}, R.opt, { skip, replace: R.profile }));
+  return [el('h3', { text: 'Check the pieces' }), el('p', { class: 'mute', text: 'Each piece is named by the part it became. Tap any extra arm, leg or other stray piece to mark it, then erase the marked pieces and the character is rigged again from what is left. Pieces marked "left out" were already not used.' }), cv,
+    el('div', { class: 'row' }, btn(R.marks.length ? `Erase ${R.marks.length} marked piece${R.marks.length > 1 ? 's' : ''} and re-rig` : 'Erase marked pieces and re-rig', () => redo(R.skip.concat(R.marks)), { class: 'primary', disabled: S.busy || !R.marks.length }),
+      btn('Clear marks', () => { R.marks = []; render(); }, { disabled: !R.marks.length }), btn('Bring back erased pieces', () => redo([]), { disabled: S.busy || !R.skip.length }))]; }
 async function selfCheck() {
   const rig = curRig(), ids = r => rig.pieces.filter(p => p.role === r), mk = f => { const o = {}; for (const p of rig.pieces) { const v = f(p); if (v) o[p.id] = v * AS.sgn(p.role, p.side); } return o; };
   const poses = [{}, mk(p => ({ shoulder: 75, hip: 30 })[p.role]), mk(p => ({ shoulder: -20, hip: -25 })[p.role]), mk(p => ({ shoulder: 40, elbow: 90, hip: 30, knee: 80, wrist: 30, ankle: 20 })[p.role])];
@@ -734,7 +760,7 @@ function panelSheet() {
     sh.prompt ? [el('pre', { class: 'wrap', text: sh.prompt }), el('p', { class: 'mute', text: (sh.views === 'four' ? 'Four prompts, one per view, separated by a blank line. ' : '') + `Paste this into your image model. It describes ${T.n + (sh.tail ? 1 : 0)} pieces on a ${sh.keyed ? 'flat green' : 'transparent'} background. Set your image model to 768 by 1344 (9:16) and turn off any prompt rewriting or enhancing, which turns it back into a list of parts and brings extra arms.` })] : null,
     el('h3', { text: '2. Import the parts sheet' }),
     el('label', { for: 'sheetAs', text: 'Rig type' }), el('select', { id: 'sheetAs', onchange: e => { S.sheetImport = e.target.value; } }, el('option', { value: 'auto', selected: S.sheetImport === 'auto', text: 'Work it out from the number of pieces' }), types.map(k => el('option', { value: k, selected: k === S.sheetImport, text: `Treat as ${AS.SHEET[k].label.toLowerCase()} (${AS.SHEET[k].n} pieces)` }))),
-    el('input', { type: 'file', id: 'sheetFile', accept: 'image/*', 'aria-label': 'Parts sheet to import', style: 'margin-top:8px', onchange: e => importSheet(e.target.files[0]) }), S.stepsFor === 'sheet' ? stepsList() : null];
+    el('input', { type: 'file', id: 'sheetFile', accept: 'image/*', 'aria-label': 'Parts sheet to import', style: 'margin-top:8px', onchange: e => importSheet(e.target.files[0]) }), S.stepsFor === 'sheet' ? stepsList() : null, reviewPanel()];
 }
 function panelDirect() {
   const p = cur(), tl = S.act.list === 'timeline', has = !!S.animJSON && !tl, ent = S.act.list === 'session' ? S.session.find(a => a.id === S.act.id) : null, st = actState();

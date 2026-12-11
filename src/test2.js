@@ -170,8 +170,27 @@ console.log(fail ? fail + ' FAILED' : 'ALL PASS');
   const zi = id => rig.zorder.findIndex(p => p.id === id), P = id => rig.pieces.find(p => p.id === id);
   for (const sd of ['l', 'r']) { ok5(P('lower_arm_' + sd).front && P('hand_' + sd).front && !P('upper_arm_' + sd).front, 'fat: forearm and hand marked front ' + sd);
     ok5(zi('torso') < zi('hand_' + sd) && zi('hand_' + sd) < zi('lower_arm_' + sd) && zi('lower_arm_' + sd) < zi('head') && zi('upper_arm_' + sd) < zi('torso'), 'fat: order ' + sd);
-    const c = AS.topCut(rig, P('lower_arm_' + sd)), k = P('lower_arm_' + sd).pivot; ok5(c && ((c[0] - k[0]) * c[2] + (c[1] - k[1]) * c[3]) > 0, 'fat: forearm top cut past its joint ' + sd);
+    const c = AS.topCut(rig, P('lower_arm_' + sd)), pr = P('lower_arm_' + sd).outline.map(q => q[0] * c[2] + q[1] * c[3]), cp = c[0] * c[2] + c[1] * c[3], top = Math.max(...pr), len = top - Math.min(...pr);
+    ok5(cp < top && cp > top - len * 0.3, 'fat: forearm top cut near its top ' + sd);
     ok5(!AS.endCut(rig, P('upper_arm_' + sd)), 'fat: upper arm keeps its end ' + sd); ok5(AS.endCut(rig, P('lower_arm_' + sd)), 'fat: forearm end still cut over the hand ' + sd); }
   for (const id of ['torso', 'head', 'upper_arm_l', 'lower_leg_l']) ok5(!AS.topCut(rig, P(id)), 'fat: no top cut ' + id);
   const keep = rig.pieces.map(p => p.layer).join(); AS.relayer(rig); ok5(rig.pieces.map(p => p.layer).join() === keep, 'fat: relayer keeps the front arms');
   console.log(bad ? bad + ' FAILED (front arms)' : 'ALL PASS (front arms)'); }
+// every joint of a sheet rig sits on the edge of its piece that faces its parent, and inside the parent piece
+{ let bad = 0; const ok6 = (c, m) => { if (!c) { bad++; console.log('FAIL', m); } };
+  const inP = (pt, poly) => { let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const a = poly[i], b = poly[j]; if ((a[1] > pt[1]) !== (b[1] > pt[1]) && pt[0] < (b[0] - a[0]) * (pt[1] - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
+  for (const tail of [false, true]) { const truth = sheet('complex', tail), cls = AS.classifySheet(Object.values(truth), 'complex', tail), rig = AS.assembleSheet(cls, 'complex', 'Out'); AS.prepRig(rig);
+    for (const p of rig.pieces) { if (!p.parent) continue; const par = rig.byId[p.parent], t = AS.targetOf(rig, p);
+      const eg = Math.min(...p.outline.map((q, i) => { const c = p.outline[(i + 1) % p.outline.length], dx = c[0] - q[0], dy = c[1] - q[1], t = Math.max(0, Math.min(1, ((p.pivot[0] - q[0]) * dx + (p.pivot[1] - q[1]) * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(q[0] + dx * t - p.pivot[0], q[1] + dy * t - p.pivot[1]); })); ok6(eg < 1.5, 'joint on the edge of its piece: ' + p.id); ok6(inP(t, par.outline), 'target inside the parent: ' + p.id); ok6(Math.hypot(t[0] - p.pivot[0], t[1] - p.pivot[1]) < 1, 'joint on its target: ' + p.id); ok6(p.jointSet, 'joint kept on attach: ' + p.id); }
+    const before = rig.pieces.map(p => p.outline[0].join()).join('|'); AS.assembleRig(rig); ok6(rig.pieces.map(p => p.outline[0].join()).join('|') === before, 'Pull pieces together leaves a fresh sheet rig as it is ' + tail); }
+  console.log(bad ? bad + ' FAILED (outside joints)' : 'ALL PASS (outside joints)'); }
+// ball joints: each sheet piece has an unseen ball as wide as its end, centred on its joint; between limbs it lies inside the receiving limb
+{ let bad = 0; const ok7 = (c, m) => { if (!c) { bad++; console.log('FAIL', m); } };
+  const truth = sheet('complex', true), rig = AS.assembleSheet(AS.classifySheet(Object.values(truth), 'complex', true), 'complex', 'Balls'); AS.prepRig(rig);
+  for (const p of rig.pieces) { if (!p.parent) { ok7(!p.ball, 'no ball on the root'); continue; } const b = AS.bbox(p.outline), seg = (a, c, v) => { const dx = c[0] - a[0], dy = c[1] - a[1], t = Math.max(0, Math.min(1, ((v[0] - a[0]) * dx + (v[1] - a[1]) * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(a[0] + dx * t - v[0], a[1] + dy * t - v[1]); }, near = Math.min(...p.outline.map((q, i) => seg(q, p.outline[(i + 1) % p.outline.length], p.pivot)));
+    ok7(p.ball > 0 && p.ball <= Math.max(b.w, b.h) * 0.5 + 1, 'ball size ' + p.id + ' ' + p.ball); ok7(near < p.ball, 'ball reaches into its piece ' + p.id); }
+  for (const p of rig.pieces) { if (!['elbow', 'wrist', 'knee', 'ankle'].includes(p.role)) continue; const b = AS.bbox(rig.byId[p.parent].outline), [x, y] = p.pivot, r = p.ball;
+    ok7(x - r >= b.x0 - 0.5 && x + r <= b.x1 + 0.5 && y - r >= b.y0 - 0.5 && y + r <= b.y1 + 0.5, 'ball inside the receiving limb: ' + p.id); }
+  const raw = AS.rawRig(rig); ok7(raw.pieces.every(q => !q.parent || q.ball), 'balls are saved');
+  const ua = rig.byId.upper_arm_l, r0 = ua.ball; AS.scalePiece(rig, ua, 1.5); ok7(Math.abs(ua.ball - r0 * 1.5) < 1e-6, 'ball scales with its piece');
+  console.log(bad ? bad + ' FAILED (ball joints)' : 'ALL PASS (ball joints)'); }
