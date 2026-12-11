@@ -2,31 +2,31 @@ const AS = require('./engine.js'); let fail = 0; const ok = (c, m) => { if (!c) 
 const R = (cx, y0, w, h) => { const x0 = cx - w / 2, x1 = cx + w / 2, y1 = y0 + h, b = { x0, x1, w, cx }; return { x0, y0, x1, y1, w, h, cx, cy: y0 + h / 2, area: w * h, top: b, bot: b, sh: b, hp: b, left: { cy: y0 + h / 2 }, hull: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]] }; };
 function sheet(type, tail) {
   const o = {}; const c3 = type !== 'simple';
-  o.head = R(500, 40, 160, c3 ? 150 : 200); if (c3) o.neck = R(500, 210, 50, 70); o.torso = R(500, 300, 220, 280);
+  o.head = R(500, 40, 160, 200); o.torso = R(500, 300, 220, 280);
   for (const [sd, sg] of [['l', -1], ['r', 1]]) {
     if (type === 'simple') { o['arm_' + sd] = R(500 + sg * 350, 300, 60, 300); o['leg_' + sd] = R(500 + sg * 70, 610, 80, 330); continue; }
-    o['upper_arm_' + sd] = R(500 + sg * 350, 300, 55, 120); o['lower_arm_' + sd] = R(500 + sg * 350, 440, 50, type === 'medium' ? 160 : 110); if (type === 'complex') o['hand_' + sd] = R(500 + sg * 350, 570, 50, 50);
+    o['upper_arm_' + sd] = R(500 + sg * 350, 300, 55, 120); o['lower_arm_' + sd] = R(500 + sg * 350, 440, 50, 110); o['hand_' + sd] = R(500 + sg * 350, 570, 50, 50);
     o['upper_leg_' + sd] = R(500 + sg * 70, 610, 70, 120); o['lower_leg_' + sd] = R(500 + sg * 70, 750, 60, 110); o['foot_' + sd] = R(500 + sg * 70, 880, 90, 40);
   }
   if (tail) o.tail = R(880, 50, 80, 60); return o;
 }
-for (const type of ['simple', 'medium', 'complex']) for (const tail of [false, true]) {
+for (const type of ['simple', 'complex']) for (const tail of [false, true]) {
   const truth = sheet(type, tail), comps = Object.values(truth).sort(() => Math.random() - .5), det = AS.sheetType(comps.length);
   ok(det.type === type && det.tail === tail && det.exact, `detect ${type} ${tail} -> ${JSON.stringify(det)} n=${comps.length}`);
   const cls = AS.classifySheet(comps, det.type, det.tail);
   for (const k in truth) ok(cls.map[k] === truth[k], `${type}/${tail} slot ${k}`); ok(!cls.missing.length && !cls.extras.length, 'missing/extras');
   const rig = AS.assembleSheet(cls, type, 'Test'); const notes = AS.validateRig(rig), t = AS.tiers(rig);
   ok(!notes.some(n => n.lvl === 'fix'), `${type} role fixes: ` + notes.filter(n => n.lvl === 'fix').map(n => n.msg).join('|'));
-  const exp = { simple: [1, 1], medium: [2, 3], complex: [3, 3] }[type]; ok(t.arms === exp[0] && t.legs === exp[1] && t.neck, `${type} tiers ${JSON.stringify(t)}`);
-  ok(rig.zorder[rig.zorder.length - 1].id === 'head', 'head on top'); ok(new Set(rig.pieces.map(p => p.layer)).size === (type === 'simple' ? (tail ? 4 : 3) : 6), 'layers'); if (type !== 'simple') { const zi = id => rig.zorder.findIndex(p => p.id === id); ok(zi('head') > zi('neck') && zi('neck') > zi('torso') && zi('lower_arm_l') < zi('upper_arm_l') && zi('upper_arm_l') < zi('torso') && zi('foot_r') < zi('lower_leg_r'), 'child behind parent'); ok(rig.byId.lower_arm_l.range[0] === -145 && rig.byId.lower_arm_l.range[1] === 145, 'elbow both ways'); }
-  if (type !== 'simple') ok(rig.byId.head.role === 'head' && rig.chan['head.center'], 'head role');
+  const exp = { simple: [1, 1], complex: [3, 3] }[type]; ok(t.arms === exp[0] && t.legs === exp[1] && t.neck, `${type} tiers ${JSON.stringify(t)}`);
+  ok(rig.zorder[rig.zorder.length - 1].id === 'head', 'head on top'); ok(new Set(rig.pieces.map(p => p.layer)).size === (type === 'simple' ? (tail ? 4 : 3) : 5), 'layers'); if (type !== 'simple') { const zi = id => rig.zorder.findIndex(p => p.id === id); ok(zi('head') > zi('torso') && zi('lower_arm_l') < zi('upper_arm_l') && zi('upper_arm_l') < zi('torso') && zi('foot_r') < zi('lower_leg_r'), 'child behind parent'); ok(rig.byId.lower_arm_l.range[0] === -145 && rig.byId.lower_arm_l.range[1] === 145, 'elbow both ways'); }
+  ok(rig.byId.head.role === 'neck' && !rig.byId.neck && rig.chan['neck.center'], 'head and neck are one piece');
   ok(rig.box.x0 >= 0 && rig.box.x1 <= 1000 && rig.box.y1 <= 1000 && rig.box.y0 >= 0, 'fits ' + JSON.stringify(rig.box));
-  for (const name of Object.keys(AS.TPL)) { const r = AS.checkAnimation(AS.template(name), rig); for (let i = 0; i <= 40; i++) { const f = AS.fullPose(r.anim, rig, r.anim.duration * i / 40); ok(isFinite(f.low), 'nan'); } if (name === 'bow' && type !== 'simple') ok(r.anim.tracks['head.center'], 'neck split to head'); }
+  for (const name of Object.keys(AS.TPL)) { const r = AS.checkAnimation(AS.template(name), rig); for (let i = 0; i <= 40; i++) { const f = AS.fullPose(r.anim, rig, r.anim.duration * i / 40); ok(isFinite(f.low), 'nan'); } }
   console.log(type, tail, 'pieces', rig.pieces.length, notes.map(n => n.lvl + ':' + n.msg).join(' | ').slice(0, 200));
   JSON.stringify(AS.rawRig(rig));
 }
 // one piece missing: still rigs
-const tr = sheet('medium', false); delete tr.foot_l; const cs = Object.values(tr), d2 = AS.sheetType(cs.length), c2 = AS.classifySheet(cs, d2.type, d2.tail); console.log('12 pieces ->', d2, 'missing', c2.missing, 'extras', c2.extras.length); AS.validateRig(AS.assembleSheet(c2, d2.type));
+const tr = sheet('complex', false); delete tr.foot_l; const cs = Object.values(tr), d2 = AS.sheetType(cs.length), c2 = AS.classifySheet(cs, d2.type, d2.tail); console.log('13 pieces ->', d2, 'missing', c2.missing, 'extras', c2.extras.length); AS.validateRig(AS.assembleSheet(c2, d2.type));
 console.log(AS.sheetPrompt('a brown bear in a red knitted scarf', 'complex', true));
 console.log(fail ? fail + ' FAILED' : 'ALL PASS');
 // tweak, concat

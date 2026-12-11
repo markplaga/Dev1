@@ -1,11 +1,11 @@
 (() => {
 'use strict';
-const VERSION = '2.13.0', KEY = 'animation-studio.v1', D2R = Math.PI / 180;
+const VERSION = '3.0.0', KEY = 'animation-studio.v1', D2R = Math.PI / 180;
 const $ = id => document.getElementById(id);
 const el = (tag, props, ...kids) => { const e = document.createElement(tag); for (const k in props || {}) { const v = props[k]; if (v === null || v === undefined || v === false) continue; if (k === 'class') e.className = v; else if (k === 'text') e.textContent = v; else if (k.slice(0, 2) === 'on') e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? '' : v); } kids.flat().forEach(c => { if (c !== null && c !== undefined && c !== false) e.append(c); }); return e; };
 const FORMATS = { '16:9': 16 / 9, 'iPhone': 9 / 19.5, 'iPad': 4 / 3, 'Square': 1 };
 const TABS = [['cast', 'Cast'], ['direct', 'Direct'], ['timeline', 'Timeline'], ['pose', 'Poses'], ['scene', 'Scene'], ['rig', 'Rig'], ['file', 'File']];
-const S = { profiles: [], cur: 2, scenes: AS.SCENES.map(AS.cleanScene), scene: 0, format: '16:9', tab: 'direct', playing: false, animOn: false, anim: null, animJSON: null, animNotes: [], t: 0, speed: 1, dirty: true, sel: null, selPt: -1, view: { z: 1, x: 0, y: 0 }, ideas: null, busy: false, actions: [], session: [], tlLoop: false, tlSel: null, tlScroll: 0, cast: null, sounds: [], chan: [{ mute: false, clips: [] }, { mute: false, clips: [] }], sndChan: 0, act: { list: null, id: null }, profileName: 'My profile', sheet: { desc: '', type: 'medium', style: 'flat', tail: false, keyed: false, views: 'front', prompt: '', shot: null }, sheetImport: 'auto', rigTool: 'outline', poses: [], poseName: '', sheets: [], refs: [], keepRefs: true, bg: { desc: '', style: 'storybook', status: '', bad: false }, rigNotes: null, steps: null, storeNote: '' };
+const S = { profiles: [], cur: 2, scenes: AS.SCENES.map(AS.cleanScene), scene: 0, format: '16:9', tab: 'direct', playing: false, animOn: false, anim: null, animJSON: null, animNotes: [], t: 0, speed: 1, dirty: true, sel: null, selPt: -1, view: { z: 1, x: 0, y: 0 }, ideas: null, busy: false, actions: [], session: [], tlLoop: false, tlSel: null, tlScroll: 0, cast: null, sounds: [], chan: [{ mute: false, clips: [] }, { mute: false, clips: [] }], sndChan: 0, act: { list: null, id: null }, profileName: 'My profile', sheet: { desc: '', type: 'complex', style: 'flat', tail: false, keyed: false, views: 'front', prompt: '', shot: null }, sheetImport: 'auto', rigTool: 'outline', poses: [], poseName: '', sheets: [], refs: [], keepRefs: true, bg: { desc: '', style: 'storybook', status: '', bad: false }, rigNotes: null, steps: null, storeNote: '' };
 const cv = $('stage'), ctx = cv.getContext('2d'), layer = document.createElement('canvas'), lctx = layer.getContext('2d');
 let dpr = 1, lastSol = null, lastXf = null, drag = null, toastT = 0;
 const cur = () => S.profiles[S.cur], curRig = () => cur().rig;
@@ -542,10 +542,10 @@ async function importSheet(file, opt) {
     let cls = AS.classifySheet(comps, det.type, det.tail), by = 'their position on the sheet';
     if (await getSample()) { try { const c2 = await aiLabels(cut.canvas, comps, det); if (c2) { cls = c2; by = 'Claude'; } } catch (e) { } }
     const want = AS.SHEET[det.type].n + (det.tail ? 1 : 0);
-    step(2, 'done', `${AS.SHEET[det.type].label} rig${det.tail ? ' with a tail' : ''}; pieces named by ${by}` + (det.exact ? '' : `. ${n} pieces is not a standard count (6, 13 or 15, plus 1 for a tail), so the closest type was used`) + (cls.missing.length ? `. Missing: ${cls.missing.join(', ')}` : '') + (cls.extras.length ? `. ${cls.extras.length} piece${cls.extras.length > 1 ? 's' : ''} left out` : ''));
+    step(2, 'done', `${AS.SHEET[det.type].label} rig${det.tail ? ' with a tail' : ''}; pieces named by ${by}` + (det.exact ? '' : `. ${n} pieces is not a standard count (6 or 14, plus 1 for a tail), so the closest type was used`) + (cls.missing.length ? `. Missing: ${cls.missing.join(', ')}` : '') + (cls.extras.length ? `. ${cls.extras.length} piece${cls.extras.length > 1 ? 's' : ''} left out` : ''));
     step(3, 'on'); const rig = AS.assembleSheet(cls, det.type, opt.name || S.sheet.desc || 'Sheet character');
     for (const p of rig.pieces) { p.tex = p.comp.tex.toDataURL('image/png'); p.sprite = { c: p.comp.tex, x: p.tx, y: p.ty, w: p.tw, h: p.th }; delete p.comp; }
-    step(3, 'done', 'Back to front: 1 hands, feet and tail, 2 lower limbs, 3 upper limbs, 4 torso, 5 neck, 6 head'); step(4, 'on');
+    step(3, 'done', 'Back to front: 1 hands, feet and tail, 2 lower limbs, 3 upper limbs, 4 torso, 5 head'); step(4, 'on');
     S.rigNotes = AS.validateRig(rig); addProfile(rig); const t = AS.tiers(rig); opt.summary = `${AS.SHEET[det.type].label} rig, ${rig.pieces.length} of ${want} pieces` + (cls.missing.length ? `, missing ${cls.missing.join(', ')}` : ''); step(4, 'done', `${rig.pieces.length} of ${want} pieces rigged; arms Tier ${t.arms}, legs Tier ${t.legs}`);
     S.act = { list: 'builtin', id: 'idle' }; useAnim(AS.template('idle')); say('app', `${rig.name} is rigged from its parts sheet. Check the joints in the Rig tab, then tell the Director what to do.`); resize();
   } catch (e) { if (opt.sub) throw e; const i = S.steps.findIndex(s => s.state === 'on'); step(i < 0 ? 0 : i, 'bad', explain(e)); }
