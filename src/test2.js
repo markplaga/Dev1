@@ -46,6 +46,15 @@ for (const f of AS.VIEW_KEYS) for (const ty of ['simple', 'complex']) { const pr
   const strays = [R(500 - 175, 520, 52, 140), R(500 - 175, 680, 56, 140)], comps = Object.values(o).concat(strays).sort(() => Math.random() - .5), det = AS.sheetType(comps.length), cls = AS.classifySheet(comps, det.type, det.tail);
   for (const k in o) ok(cls.map[k] === o[k], 'stray arm: slot ' + k); ok(cls.extras.length === 2 && !cls.map.tail && !cls.missing.length, 'stray arm: strays left out, no tail ' + JSON.stringify(cls.missing));
   const rig = AS.assembleSheet(cls, det.type, 'Stray'); const pv = id => rig.pieces.find(p => p.id === id).pivot[0], hl = pv('upper_leg_l'), hr = pv('upper_leg_r'); ok(hr - hl >= 220 * 0.28 * 0.5, 'hips apart'); }
+// hollow ends: each upper limb piece on a sheet rig is cut short of its end, just past the joint; other pieces are not cut
+{ const o = { head: R(500, 20, 160, 230), torso: R(500, 270, 220, 320) };
+  for (const [sd, sg] of [['l', -1], ['r', 1]]) { o['upper_arm_' + sd] = R(500 + sg * 240, 280, 60, 150); o['lower_arm_' + sd] = R(500 + sg * 250, 445, 52, 140); o['hand_' + sd] = R(500 + sg * 255, 600, 56, 140);
+    o['upper_leg_' + sd] = R(500 + sg * 65, 610, 90, 150); o['lower_leg_' + sd] = R(500 + sg * 65, 775, 75, 140); o['foot_' + sd] = R(500 + sg * 65, 930, 95, 50); }
+  const comps = Object.values(o), cls = AS.classifySheet(comps, 'complex', false), rig = AS.assembleSheet(cls, 'complex', 'Cuts'); AS.validateRig(rig);
+  const P = id => rig.pieces.find(p => p.id === id);
+  for (const [id, ch] of [['upper_arm_l', 'lower_arm_l'], ['lower_arm_r', 'hand_r'], ['upper_leg_l', 'lower_leg_l'], ['lower_leg_r', 'foot_r']]) { const c = AS.endCut(rig, P(id)), k = P(ch).pivot; ok(c && ((c[0] - k[0]) * c[2] + (c[1] - k[1]) * c[3]) > 0, 'cut past the joint: ' + id); }
+  for (const id of ['torso', 'head', 'hand_l', 'foot_l']) ok(!AS.endCut(rig, P(id)), 'no cut: ' + id);
+  ok(!AS.endCut(AS.buildCharacter(AS.CAST[5]), { role: 'shoulder', id: 'x' }), 'vector characters are not cut'); }
 // one piece missing: still rigs
 const tr = sheet('complex', false); delete tr.foot_l; const cs = Object.values(tr), d2 = AS.sheetType(cs.length), c2 = AS.classifySheet(cs, d2.type, d2.tail); console.log('13 pieces ->', d2, 'missing', c2.missing, 'extras', c2.extras.length); AS.validateRig(AS.assembleSheet(c2, d2.type));
 console.log(AS.sheetPrompt('a brown bear in a red knitted scarf', 'complex', true));
