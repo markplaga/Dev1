@@ -1,6 +1,6 @@
 (() => {
 'use strict';
-const VERSION = '3.6.0', KEY = 'animation-studio.v1', D2R = Math.PI / 180;
+const VERSION = '3.7.0', KEY = 'animation-studio.v1', D2R = Math.PI / 180;
 const $ = id => document.getElementById(id);
 const el = (tag, props, ...kids) => { const e = document.createElement(tag); for (const k in props || {}) { const v = props[k]; if (v === null || v === undefined || v === false) continue; if (k === 'class') e.className = v; else if (k === 'text') e.textContent = v; else if (k.slice(0, 2) === 'on') e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? '' : v); } kids.flat().forEach(c => { if (c !== null && c !== undefined && c !== false) e.append(c); }); return e; };
 const FORMATS = { '16:9': 16 / 9, 'iPhone': 9 / 19.5, 'iPad': 4 / 3, 'Square': 1 };
@@ -116,7 +116,7 @@ function loadImg(src) { return new Promise((res, rej) => { const i = new Image()
 async function unpackProfile(o) {
   const rig = o.rig; if (!rig || !Array.isArray(rig.pieces) || !rig.pieces.length) throw new Error('A character in the file has no rig.');
   rig.pieces.forEach(p => { p.shapes = p.shapes || []; if (p.role === 'elbow' && Array.isArray(p.range) && (p.range[0] === 0 || p.range[1] === 0)) p.range = AS.defaultRange('elbow', p.side); });
-  if (rig.sheet && rig.sheetLayers !== 3) { const by = {}; rig.pieces.forEach(p => { by[p.id] = p; }); for (const p of rig.pieces) { let d = 0, q = p; while (q.parent && by[q.parent] && d < 20) { q = by[q.parent]; d++; } p.layer = p.role === 'extra' ? 1 : p.role === 'neck' ? 5 : p.role === 'head' ? 6 : Math.max(1, 4 - d); p.z = p.layer - d * 0.001; } rig.sheetLayers = 3; }
+  if (rig.sheet && rig.sheetLayers !== 3) { const by = {}; rig.pieces.forEach(p => { by[p.id] = p; }); for (const p of rig.pieces) { let d = 0, q = p; while (q.parent && by[q.parent] && d < 20) { q = by[q.parent]; d++; } p.layer = p.role === 'extra' ? 1 : p.role === 'neck' || p.front ? 5 : p.role === 'head' ? 6 : Math.max(1, 4 - d); p.z = p.layer - d * 0.001; } rig.sheetLayers = 3; }
   AS.prepRig(rig);
   const p = { id: o.id || uid(), rig, pose: o.pose || {}, animations: Array.isArray(o.animations) ? o.animations : [], chat: Array.isArray(o.chat) ? o.chat : [], scene: o.scene === undefined ? null : o.scene, timeline: cleanTimeline(o.timeline), bubbles: cleanBubbles(o.bubbles), onTL: !!o.onTL, tlHidden: !!o.tlHidden, tlStart: typeof o.tlStart === 'number' ? AS.clamp(o.tlStart, 0, 1) : 0.5, place: o.place && typeof o.place === 'object' ? { x: AS.clamp(+o.place.x || 0.5, 0, 1), lift: AS.clamp(+o.place.lift || 0, 0, 0.4) } : { x: 0.5, lift: 0 }, kf: cleanKf(o.kf) };
   if (typeof o.group === 'string') p.group = o.group.slice(0, 40); if (AS.VIEW_KEYS.includes(o.view)) p.view = o.view;
@@ -212,10 +212,10 @@ function buildSprites(rig) {
 function drawPiece(g, rig, p) {
   if (rig.img) { if (p.sprite) g.drawImage(p.sprite.c, p.sprite.x, p.sprite.y); return; }
   if (p.clip) { g.save(); g.beginPath(); AS.path(g, p.outline, false, true); g.clip(); }
-  const cut = p.sprite && AS.endCut(rig, p);
-  if (cut) { const [x, y, dx, dy] = cut, L = 5000; g.save(); g.beginPath(); g.moveTo(x - dy * L, y + dx * L); g.lineTo(x - dy * L - dx * L, y + dx * L - dy * L); g.lineTo(x + dy * L - dx * L, y - dx * L - dy * L); g.lineTo(x + dy * L, y - dx * L); g.closePath(); g.clip(); }
+  const cuts = p.sprite ? [AS.endCut(rig, p), AS.topCut(rig, p)].filter(Boolean) : [];
+  for (const [x, y, dx, dy] of cuts) { const L = 5000; g.save(); g.beginPath(); g.moveTo(x - dy * L, y + dx * L); g.lineTo(x - dy * L - dx * L, y + dx * L - dy * L); g.lineTo(x + dy * L - dx * L, y - dx * L - dy * L); g.lineTo(x + dy * L, y - dx * L); g.closePath(); g.clip(); }
   if (p.sprite) g.drawImage(p.sprite.c, p.sprite.x, p.sprite.y, p.sprite.w, p.sprite.h);
-  if (cut) g.restore();
+  for (let i = 0; i < cuts.length; i++) g.restore();
   if (!p.sprite) for (const s of p.shapes) AS.drawShape(g, s, rig.ol || '#333');
   if (p.clip) g.restore();
 }
