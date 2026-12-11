@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Show what you made
+    url: https://github.com/markplaga/Dev1/discussions/new?category=show-and-tell
+    about: Made something with the app? Post a photo or video in Show and tell.
