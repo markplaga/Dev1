@@ -418,8 +418,21 @@ function solve(rig, pose, rootRot) {
 }
 function lowOf(rig, M, ids) { let y = -1e9; for (const id of ids) { const p = rig.byId[id], m = M[id]; for (const q of p.hull) y = Math.max(y, m[1] * q[0] + m[3] * q[1] + m[5]); } return y; }
 /* Rule 4: find the lowest leg point so the stage can plant it on the floor line; Tier 3 keeps the planted foot flat. */
+/* Rule 5: in a front view a knee bend swings the foot sideways, toward the middle. On a puppet with wide hips or long shins a
+   crouch (jump, dance) would cross the legs. When the feet would come in by more than 30% of their standing gap, both knee
+   bends are scaled back just enough to keep them apart. */
+function footPt(rig, p) { const a = rig.pieces.find(q => q.parent === p.id && q.role === 'ankle'); if (a) return a.pivot; let b = p.pivot; for (const q of p.hull || p.outline || []) if (q[1] > b[1]) b = q; return b; }
+function keepFeetApart(rig, pose, rootRot) {
+  const kl = rig.pieces.find(p => p.role === 'knee' && p.side === 'left'), kr = rig.pieces.find(p => p.role === 'knee' && p.side === 'right'); if (!kl || !kr) return pose;
+  const fl = footPt(rig, kl), fr = footPt(rig, kr), rest = fr[0] - fl[0]; if (rest <= 0) return pose;
+  const a0 = pose[kl.id] || 0, b0 = pose[kr.id] || 0; if (!a0 && !b0) return pose;
+  const gap = f => { pose[kl.id] = a0 * f; pose[kr.id] = b0 * f; const M = solve(rig, pose, rootRot).M, x = (m, q) => m[0] * q[0] + m[2] * q[1] + m[4]; return x(M[kr.id], fr) - x(M[kl.id], fl); }, want = rest * 0.7;
+  if (gap(1) >= want) { pose[kl.id] = a0; pose[kr.id] = b0; return pose; }
+  if (gap(0) < want) { pose[kl.id] = a0; pose[kr.id] = b0; return pose; } /* the hips alone bring them together: leave it */
+  let lo = 0, hi = 1; for (let i = 0; i < 12; i++) { const m = (lo + hi) / 2; if (gap(m) >= want) lo = m; else hi = m; } gap(lo); return pose;
+}
 function finalize(rig, pose, root, flatten) {
-  pose = Object.assign({}, pose); root = Object.assign({ x: 0.5, lift: 0, rot: 0, scale: 1, flip: false }, root);
+  pose = Object.assign({}, pose); root = Object.assign({ x: 0.5, lift: 0, rot: 0, scale: 1, flip: false }, root); keepFeetApart(rig, pose, root.rot);
   const legs = rig.legIds.length ? rig.legIds : rig.pieces.map(p => p.id); let s = solve(rig, pose, root.rot), low = lowOf(rig, s.M, legs);
   if (flatten) { let ch = false; for (const p of rig.pieces) { if (p.role !== 'ankle') continue; const w = clamp(1 - (low - lowOf(rig, s.M, [p.id])) / (rig.heightG * 0.03), 0, 1); if (w > 0) { pose[p.id] = lerp(pose[p.id] || 0, clampR(p, -s.W[p.parent]), w); ch = true; } } if (ch) { s = solve(rig, pose, root.rot); low = lowOf(rig, s.M, legs); } }
   return { pose, M: s.M, low, root };
@@ -857,7 +870,7 @@ if (typeof module !== 'undefined') module.exports = AS;
 <script>
 (() => {
 'use strict';
-const VERSION = '3.4.0', KEY = 'animation-studio.v1', D2R = Math.PI / 180;
+const VERSION = '3.5.0', KEY = 'animation-studio.v1', D2R = Math.PI / 180;
 const $ = id => document.getElementById(id);
 const el = (tag, props, ...kids) => { const e = document.createElement(tag); for (const k in props || {}) { const v = props[k]; if (v === null || v === undefined || v === false) continue; if (k === 'class') e.className = v; else if (k === 'text') e.textContent = v; else if (k.slice(0, 2) === 'on') e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? '' : v); } kids.flat().forEach(c => { if (c !== null && c !== undefined && c !== false) e.append(c); }); return e; };
 const FORMATS = { '16:9': 16 / 9, 'iPhone': 9 / 19.5, 'iPad': 4 / 3, 'Square': 1 };
