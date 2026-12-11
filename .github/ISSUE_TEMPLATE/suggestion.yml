@@ -1,0 +1,38 @@
+name: Suggest a change
+description: Have an idea that would make this app better? Tell Mark.
+title: "[Idea] "
+labels: ["suggestion"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for watching and trying the app! Mark reads every suggestion.
+        If he approves yours, it gets built and your GitHub name goes on the change.
+  - type: textarea
+    id: change
+    attributes:
+      label: What would you change or add?
+      placeholder: "Example: let me pick the color of the binding strip."
+    validations:
+      required: true
+  - type: textarea
+    id: use
+    attributes:
+      label: How would you use it?
+      description: What would you make with it, or what problem does it solve for you?
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Screenshot, sketch or link (optional)
+      description: Drag an image in here if it helps explain the idea.
+  - type: dropdown
+    id: source
+    attributes:
+      label: Where did you find the app?
+      options:
+        - YouTube
+        - Instagram
+        - A friend
+        - Somewhere else
