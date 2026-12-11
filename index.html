@@ -755,17 +755,18 @@ function facingAt(steps, spans, tt, base) {
 }
 function sheetPrompts(desc, type, tail, style, keyed) { return VIEWS.map(v => sheetPrompt(desc, type, tail, style, keyed, v[0])); }
 function sheetPrompt(desc, type, tail, style, keyed, facing) {
+  /* Written as an exploded diagram of one figure. Image models do not count: every limb is named once, there are no count words
+     or "no X" lists, and the pieces fill the frame so no empty strip invites an extra arm. Tested on Spicy (Krea 2 Turbo). */
   const view = VIEWS.find(v => v[0] === facing) || VIEWS[0];
   const look = (STYLES.find(x => x[0] === style) || STYLES[STYLES.length - 1])[2];
-  const T = SHEET[type], n = T.n + (tail ? 1 : 0), d = String(desc || '').trim().replace(/\.+$/, '') || 'a friendly cartoon character', who = d.replace(/\s+/g, ' ').replace(/[.!?;:]+ /g, ', ');
-  /* every paired piece is named on its own as left or right; nothing is asked for as "two of" something.
-     Always 9:16: on a square, image models fill the space by cropping the head or inventing extra limbs. */
-  const arm = s => (type === 'simple' ? [`${s} arm with its hand attached`] : [`${s} upper arm`, `${s} lower arm`, `${s} hand`]);
-  const leg = s => type === 'simple' ? [`${s} leg with its foot attached`] : [`${s} upper leg`, `${s} lower leg`, `${s} foot`];
-  const centre = ['head with its neck attached', 'torso'], al = arm('left'), ar = arm('right'), ll = leg('left'), lr = leg('right');
-  const pairs = []; al.forEach((p, i) => pairs.push(p, ar[i])); ll.forEach((p, i) => pairs.push(p, lr[i]));
-  const list = centre.concat(pairs, tail ? ['tail'] : []).map(p => 'a ' + p).join(', '), col = a => a.map(p => 'the ' + p).join(', then ');
-  return `A character parts sheet ${view[2]}, for 2D cut-out puppet animation of ${who}, drawn taken apart into exactly ${n} separate pieces (${list}), every piece drawn ${view[2].split(',')[0]} and upright and straight and laid out in the order of the anatomy, with ${col(centre)} in a centre column from top to bottom, ${col(ll)} in a column from top to bottom under the left half of the torso, ${col(lr)} in a column from top to bottom under the right half of the torso, ${col(al)} hanging straight down in a column at the far left of the image level with the torso, ${col(ar)} hanging straight down in a column at the far right of the image level with the torso${tail ? ', and the tail on its own in the top right corner beside the head' : ''}, every piece drawn whole including the area hidden at each joint so that each end that meets another piece finishes in a full rounded joint cap and the torso is complete with nothing attached, no piece touching or overlapping another and a clear empty gap around each one, ${keyed ? `as masked cut-outs on a solid flat fill of pure ${/green|lime|emerald|frog|lizard|dragon|plant|leaf/i.test(who) ? 'magenta (#FF00FF)' : 'chroma-key green (#00FF00)'} with no gradient, texture or shadow in the background` : 'on a transparent background (or one flat solid colour that appears nowhere on the character if transparency is not available)'}, all in ${look}, with the same line weight, colours and even lighting on every piece and ${view[3]}, with no text, labels, numbers, arrows, guide lines, shadows, floor, border, scenery or assembled version of the character, as a tall 9:16 portrait image with the whole sheet fitting inside the frame and nothing cropped.`;
+  const d = String(desc || '').trim().replace(/\.+$/, '') || 'a friendly cartoon character', who = d.replace(/\s+/g, ' ').replace(/[.!?;:]+ /g, ', ');
+  const side = { forward: 'front view', left: 'side view facing left', right: 'side view facing right', backward: 'back view seen from behind' }[view[0]];
+  const key = keyed ? (/green|lime|emerald|frog|lizard|dragon|plant|leaf/i.test(who) ? ['magenta', 'a flat pure magenta (#FF00FF) background'] : ['green', 'a flat pure chroma-key green (#00FF00) background']) : ['background', 'a transparent background'];
+  const cuts = type === 'simple' ? 'neck, shoulders and hips' : 'neck, shoulders, elbows, wrists, hips, knees and ankles';
+  const legs = type === 'simple' ? `the two legs, each one whole piece with its foot, going down to the bottom edge, separated by a clear ${key[0]} gap` : `the two thighs, the two shins and the two feet going down to the bottom edge, each separated by a clear ${key[0]} gap`;
+  const arm = type === 'simple' ? 'as one whole piece from shoulder to hand' : 'cut into shoulder piece, forearm and hand';
+  const mirror = view[0] === 'left' || view[0] === 'right' ? 'left and right pieces match in size and style' : 'left and right mirror each other';
+  return `Puppet cut-out kit of ${who}, in ${look}, ${side}${/lighting/.test(look) ? '' : ', studio lighting'}, on ${key[1]}. The body is cut apart at the ${cuts} like an exploded diagram of one single figure, and the large pieces fill the whole frame from edge to edge. In the middle: the head with neck at the top, then the torso below it as one long uncut piece from the collarbones down to the crotch with no cut at the waist, then ${legs}. One arm hangs beside each side of the torso, close to it, ${arm}, ending level with the crotch. The space under the arms is empty ${key[0]}.${tail ? ' The tail lies on its own in the top corner beside the head.' : ''} Small even gaps separate every piece, nothing touches, rounded joint caps, ${mirror}. No text, no shadows.`;
 }
 function sheetLabelPrompt(slots, n) { return `This picture is a parts sheet for a 2D cut-out puppet: ${n} separate body-part pieces, each inside a numbered box. Name every piece.\nAllowed names: ${slots.join(', ')}. A name ending in _l is the piece on the LEFT half of the picture, _r the one on the right half. Use each name at most once. Use "extra" for anything that is not one of these.\nReply with a single JSON object, nothing else: {"labels":{"1":"head","2":"torso"}}`; }
 /* Recognize pieces from the sheet layout: centre column, arm columns outside, leg columns inside, each read top to bottom. */
@@ -817,7 +818,7 @@ if (typeof module !== 'undefined') module.exports = AS;
 <script>
 (() => {
 'use strict';
-const VERSION = '3.0.0', KEY = 'animation-studio.v1', D2R = Math.PI / 180;
+const VERSION = '3.1.0', KEY = 'animation-studio.v1', D2R = Math.PI / 180;
 const $ = id => document.getElementById(id);
 const el = (tag, props, ...kids) => { const e = document.createElement(tag); for (const k in props || {}) { const v = props[k]; if (v === null || v === undefined || v === false) continue; if (k === 'class') e.className = v; else if (k === 'text') e.textContent = v; else if (k.slice(0, 2) === 'on') e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? '' : v); } kids.flat().forEach(c => { if (c !== null && c !== undefined && c !== false) e.append(c); }); return e; };
 const FORMATS = { '16:9': 16 / 9, 'iPhone': 9 / 19.5, 'iPad': 4 / 3, 'Square': 1 };
@@ -1294,18 +1295,18 @@ async function spicyCall(endpoint, body, token) {
 async function spicyImage(im, token) { const url = im && (im.url || (im.path ? `${SPICY.base}/gradio_api/file=${im.path}` : '')); if (!url || typeof url !== 'string') throw { code: 'no_image', message: '' }; return await (await spicyFetch(url, /^data:/.test(url) || !token ? {} : { headers: { Authorization: 'Bearer ' + token } })).blob(); }
 /* parts sheets always go to Spicy as a 9:16 portrait; backgrounds match the stage format */
 async function spicyPaint(prompt, token, width, height, seed) {
-  const out = await spicyCall(SPICY.endpoint, Object.assign({ prompt, width: width || 720, height: height || 1280, seed: seed === undefined ? -1 : seed }, SPICY_COMMON), token);
+  const out = await spicyCall(SPICY.endpoint, Object.assign({ prompt, width: width || 768, height: height || 1344, seed: seed === undefined ? -1 : seed }, SPICY_COMMON), token);
   return await spicyImage(out[0], token);
 }
 /* Four views in one batch job: one prompt per paragraph, paragraphs separated by a blank line. Falls back to one job per view. */
 async function spicyFour(prompts, token) {
   const seed = Math.floor(Math.random() * 2147483647);
   try {
-    const out = await spicyCall('generate_batch', Object.assign({ prompt_file: null, pasted_prompts: prompts.join('\n\n'), images_per_prompt: 1, width: 720, height: 1280, seed }, SPICY_COMMON), token);
+    const out = await spicyCall('generate_batch', Object.assign({ prompt_file: null, pasted_prompts: prompts.join('\n\n'), images_per_prompt: 1, width: 768, height: 1344, seed }, SPICY_COMMON), token);
     const gal = (Array.isArray(out[0]) ? out[0] : []).map(g => g && (g.image || g)).filter(g => g && (g.url || g.path));
     if (gal.length === prompts.length) { const blobs = []; for (const g of gal) blobs.push(await spicyImage(g, token)); return blobs; }
   } catch (e) { if (e && (e.code === 'blocked' || e.code === 'http_401' || e.code === 'http_403' || e.code === 'http_429')) throw e; }
-  const blobs = []; for (const p of prompts) blobs.push(await spicyPaint(p, token, 720, 1280, seed)); return blobs;
+  const blobs = []; for (const p of prompts) blobs.push(await spicyPaint(p, token, 768, 1344, seed)); return blobs;
 }
 const blobData = blob => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(new Error('The picture could not be read.')); r.readAsDataURL(blob); });
 function keepSheet(name, data, prompt) { if (typeof data === 'string' && /^data:image\//.test(data)) { S.sheets.unshift({ id: aid(), name: String(name || 'Parts sheet').slice(0, 40), data, kind: 'Parts sheet', prompt, t: new Date().toISOString() }); S.sheets.length = Math.min(S.sheets.length, 12); logIt(`Spicy returned the parts sheet "${S.sheets[0].name}". The picture is kept in Reference material on the File tab.`); } }
@@ -1487,7 +1488,7 @@ function panelSheet() {
     el('label', { for: 'hfTok', text: 'Hugging Face token (optional; kept only in this browser, never in saved files)' }), el('input', { type: 'password', id: 'hfTok', autocomplete: 'off', value: hfToken(), placeholder: 'hf_\u2026', onchange: e => hfToken(e.target.value.trim()) }),
     S.sheets.length ? [el('h3', { text: 'Sheets Spicy painted' }), el('p', { class: 'mute', text: 'Kept until you delete them, and saved with your profile.' }), S.sheets.map(x => el('div', { class: 'arow' }, el('img', { src: x.data, alt: '', style: 'width:44px;height:78px;object-fit:cover;border:1px solid var(--line);border-radius:4px' }), el('span', { class: 'grow', text: x.name }), btn('Rig again', () => importSheet(dataBlob(x.data)), { disabled: S.busy }), btn('Save picture', () => saveOut(slug(x.name) + '-parts-sheet.png', dataBlob(x.data))), btn('Delete', () => { S.sheets.splice(S.sheets.indexOf(x), 1); store(); render(); })))] : null,
     el('div', { class: 'row' }, btn('Write the prompt only', () => { sh.prompt = sh.views === 'four' ? AS.sheetPrompts(sh.desc, sh.type, sh.tail, sh.style, sh.keyed).join('\n\n') : AS.sheetPrompt(sh.desc, sh.type, sh.tail, sh.style, sh.keyed); logPrompt(`written for the parts sheet "${sh.desc || 'Parts sheet'}" (${sh.views === 'four' ? 'four views' : 'front view'})`, sh.prompt); render(); }), sh.prompt ? btn('Copy prompt', () => copy(sh.prompt)) : null),
-    sh.prompt ? [el('pre', { class: 'wrap', text: sh.prompt }), el('p', { class: 'mute', text: (sh.views === 'four' ? 'Four prompts, one per view, separated by a blank line. ' : '') + `Paste this into your image model. It asks for ${T.n + (sh.tail ? 1 : 0)} separate pieces on a ${sh.keyed ? 'flat green' : 'transparent'} background, as a tall 9:16 image. Set your image model to 9:16 as well.` })] : null,
+    sh.prompt ? [el('pre', { class: 'wrap', text: sh.prompt }), el('p', { class: 'mute', text: (sh.views === 'four' ? 'Four prompts, one per view, separated by a blank line. ' : '') + `Paste this into your image model. It describes ${T.n + (sh.tail ? 1 : 0)} pieces on a ${sh.keyed ? 'flat green' : 'transparent'} background. Set your image model to 768 by 1344 (9:16) and turn off any prompt rewriting or enhancing, which turns it back into a list of parts and brings extra arms.` })] : null,
     el('h3', { text: '2. Import the parts sheet' }),
     el('label', { for: 'sheetAs', text: 'Rig type' }), el('select', { id: 'sheetAs', onchange: e => { S.sheetImport = e.target.value; } }, el('option', { value: 'auto', selected: S.sheetImport === 'auto', text: 'Work it out from the number of pieces' }), types.map(k => el('option', { value: k, selected: k === S.sheetImport, text: `Treat as ${AS.SHEET[k].label.toLowerCase()} (${AS.SHEET[k].n} pieces)` }))),
     el('input', { type: 'file', id: 'sheetFile', accept: 'image/*', 'aria-label': 'Parts sheet to import', style: 'margin-top:8px', onchange: e => importSheet(e.target.files[0]) }), S.stepsFor === 'sheet' ? stepsList() : null];

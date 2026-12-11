@@ -1,6 +1,6 @@
 (() => {
 'use strict';
-const VERSION = '3.0.0', KEY = 'animation-studio.v1', D2R = Math.PI / 180;
+const VERSION = '3.1.0', KEY = 'animation-studio.v1', D2R = Math.PI / 180;
 const $ = id => document.getElementById(id);
 const el = (tag, props, ...kids) => { const e = document.createElement(tag); for (const k in props || {}) { const v = props[k]; if (v === null || v === undefined || v === false) continue; if (k === 'class') e.className = v; else if (k === 'text') e.textContent = v; else if (k.slice(0, 2) === 'on') e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? '' : v); } kids.flat().forEach(c => { if (c !== null && c !== undefined && c !== false) e.append(c); }); return e; };
 const FORMATS = { '16:9': 16 / 9, 'iPhone': 9 / 19.5, 'iPad': 4 / 3, 'Square': 1 };
@@ -477,18 +477,18 @@ async function spicyCall(endpoint, body, token) {
 async function spicyImage(im, token) { const url = im && (im.url || (im.path ? `${SPICY.base}/gradio_api/file=${im.path}` : '')); if (!url || typeof url !== 'string') throw { code: 'no_image', message: '' }; return await (await spicyFetch(url, /^data:/.test(url) || !token ? {} : { headers: { Authorization: 'Bearer ' + token } })).blob(); }
 /* parts sheets always go to Spicy as a 9:16 portrait; backgrounds match the stage format */
 async function spicyPaint(prompt, token, width, height, seed) {
-  const out = await spicyCall(SPICY.endpoint, Object.assign({ prompt, width: width || 720, height: height || 1280, seed: seed === undefined ? -1 : seed }, SPICY_COMMON), token);
+  const out = await spicyCall(SPICY.endpoint, Object.assign({ prompt, width: width || 768, height: height || 1344, seed: seed === undefined ? -1 : seed }, SPICY_COMMON), token);
   return await spicyImage(out[0], token);
 }
 /* Four views in one batch job: one prompt per paragraph, paragraphs separated by a blank line. Falls back to one job per view. */
 async function spicyFour(prompts, token) {
   const seed = Math.floor(Math.random() * 2147483647);
   try {
-    const out = await spicyCall('generate_batch', Object.assign({ prompt_file: null, pasted_prompts: prompts.join('\n\n'), images_per_prompt: 1, width: 720, height: 1280, seed }, SPICY_COMMON), token);
+    const out = await spicyCall('generate_batch', Object.assign({ prompt_file: null, pasted_prompts: prompts.join('\n\n'), images_per_prompt: 1, width: 768, height: 1344, seed }, SPICY_COMMON), token);
     const gal = (Array.isArray(out[0]) ? out[0] : []).map(g => g && (g.image || g)).filter(g => g && (g.url || g.path));
     if (gal.length === prompts.length) { const blobs = []; for (const g of gal) blobs.push(await spicyImage(g, token)); return blobs; }
   } catch (e) { if (e && (e.code === 'blocked' || e.code === 'http_401' || e.code === 'http_403' || e.code === 'http_429')) throw e; }
-  const blobs = []; for (const p of prompts) blobs.push(await spicyPaint(p, token, 720, 1280, seed)); return blobs;
+  const blobs = []; for (const p of prompts) blobs.push(await spicyPaint(p, token, 768, 1344, seed)); return blobs;
 }
 const blobData = blob => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(new Error('The picture could not be read.')); r.readAsDataURL(blob); });
 function keepSheet(name, data, prompt) { if (typeof data === 'string' && /^data:image\//.test(data)) { S.sheets.unshift({ id: aid(), name: String(name || 'Parts sheet').slice(0, 40), data, kind: 'Parts sheet', prompt, t: new Date().toISOString() }); S.sheets.length = Math.min(S.sheets.length, 12); logIt(`Spicy returned the parts sheet "${S.sheets[0].name}". The picture is kept in Reference material on the File tab.`); } }
@@ -670,7 +670,7 @@ function panelSheet() {
     el('label', { for: 'hfTok', text: 'Hugging Face token (optional; kept only in this browser, never in saved files)' }), el('input', { type: 'password', id: 'hfTok', autocomplete: 'off', value: hfToken(), placeholder: 'hf_\u2026', onchange: e => hfToken(e.target.value.trim()) }),
     S.sheets.length ? [el('h3', { text: 'Sheets Spicy painted' }), el('p', { class: 'mute', text: 'Kept until you delete them, and saved with your profile.' }), S.sheets.map(x => el('div', { class: 'arow' }, el('img', { src: x.data, alt: '', style: 'width:44px;height:78px;object-fit:cover;border:1px solid var(--line);border-radius:4px' }), el('span', { class: 'grow', text: x.name }), btn('Rig again', () => importSheet(dataBlob(x.data)), { disabled: S.busy }), btn('Save picture', () => saveOut(slug(x.name) + '-parts-sheet.png', dataBlob(x.data))), btn('Delete', () => { S.sheets.splice(S.sheets.indexOf(x), 1); store(); render(); })))] : null,
     el('div', { class: 'row' }, btn('Write the prompt only', () => { sh.prompt = sh.views === 'four' ? AS.sheetPrompts(sh.desc, sh.type, sh.tail, sh.style, sh.keyed).join('\n\n') : AS.sheetPrompt(sh.desc, sh.type, sh.tail, sh.style, sh.keyed); logPrompt(`written for the parts sheet "${sh.desc || 'Parts sheet'}" (${sh.views === 'four' ? 'four views' : 'front view'})`, sh.prompt); render(); }), sh.prompt ? btn('Copy prompt', () => copy(sh.prompt)) : null),
-    sh.prompt ? [el('pre', { class: 'wrap', text: sh.prompt }), el('p', { class: 'mute', text: (sh.views === 'four' ? 'Four prompts, one per view, separated by a blank line. ' : '') + `Paste this into your image model. It asks for ${T.n + (sh.tail ? 1 : 0)} separate pieces on a ${sh.keyed ? 'flat green' : 'transparent'} background, as a tall 9:16 image. Set your image model to 9:16 as well.` })] : null,
+    sh.prompt ? [el('pre', { class: 'wrap', text: sh.prompt }), el('p', { class: 'mute', text: (sh.views === 'four' ? 'Four prompts, one per view, separated by a blank line. ' : '') + `Paste this into your image model. It describes ${T.n + (sh.tail ? 1 : 0)} pieces on a ${sh.keyed ? 'flat green' : 'transparent'} background. Set your image model to 768 by 1344 (9:16) and turn off any prompt rewriting or enhancing, which turns it back into a list of parts and brings extra arms.` })] : null,
     el('h3', { text: '2. Import the parts sheet' }),
     el('label', { for: 'sheetAs', text: 'Rig type' }), el('select', { id: 'sheetAs', onchange: e => { S.sheetImport = e.target.value; } }, el('option', { value: 'auto', selected: S.sheetImport === 'auto', text: 'Work it out from the number of pieces' }), types.map(k => el('option', { value: k, selected: k === S.sheetImport, text: `Treat as ${AS.SHEET[k].label.toLowerCase()} (${AS.SHEET[k].n} pieces)` }))),
     el('input', { type: 'file', id: 'sheetFile', accept: 'image/*', 'aria-label': 'Parts sheet to import', style: 'margin-top:8px', onchange: e => importSheet(e.target.files[0]) }), S.stepsFor === 'sheet' ? stepsList() : null];
