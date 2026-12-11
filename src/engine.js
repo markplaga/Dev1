@@ -684,7 +684,10 @@ function classifySheet(comps, type, tail) {
   const centre = comps.filter(c => c.x0 < mid && c.x1 > mid && Math.abs(c.cx - mid) < 0.12 * W).sort(byY);
   if (!centre.length) take('torso', comps.slice().sort((a, b) => b.area - a.area)[0]);
   else if (centre.length === 1) take('torso', centre[0]);
-  else { take('head', centre[0]); const rest = centre.slice(1), torso = rest.slice().sort((a, b) => b.area - a.area)[0]; take('torso', torso); if (T.centre.includes('neck')) take('neck', rest.filter(c => c !== torso && c.cy < torso.cy).pop()); }
+  else { take('head', centre[0]); const rest = centre.slice(1), torso = rest.slice().sort((a, b) => b.area - a.area)[0]; take('torso', torso);
+    /* image models often cut a heavy body at the waist: a piece in the centre column just under the torso is its pelvis */
+    take('pelvis', rest.filter(c => c !== torso && c.cy > torso.cy && c.w >= torso.w * 0.55 && Math.abs(c.cx - torso.cx) < torso.w * 0.2).sort(byY)[0]);
+    if (T.centre.includes('neck')) take('neck', rest.filter(c => c !== torso && c.cy < torso.cy).pop()); }
   const torso = map.torso, rest = () => comps.filter(c => !used.has(c)), far = c => Math.abs(c.cx - mid);
   if (tail) take('tail', rest().filter(c => c.cy < torso.y0 && !(c.x0 < mid && c.x1 > mid)).sort((a, b) => far(b) - far(a))[0]);
   for (const [sd, sign] of [['l', -1], ['r', 1]]) {
@@ -695,8 +698,8 @@ function classifySheet(comps, type, tail) {
     T.arm.forEach((s, i) => take(s + '_' + sd, arms[i])); T.leg.forEach((s, i) => take(s + '_' + sd, legs[i]));
   }
   /* a leftover piece only stands in for the tail when the count is exact; otherwise it is a stray (an extra hand, say) */
-  if (tail && !map.tail && comps.length === sheetSlots(type, tail).length) take('tail', rest().pop());
-  const exact = comps.length === sheetSlots(type, tail).length; return { map, extras: rest(), missing: sheetSlots(type, tail).filter(s => !map[s] && (s !== 'tail' || exact)) };
+  if (tail && !map.tail && comps.length === sheetSlots(type, tail).length + (map.pelvis ? 1 : 0)) take('tail', rest().pop());
+  const exact = comps.length === sheetSlots(type, tail).length + (map.pelvis ? 1 : 0); return { map, extras: rest(), missing: sheetSlots(type, tail).filter(s => !map[s] && (s !== 'tail' || exact)) };
 }
 /* Image models paint every limb piece with an open, hollow end. A limb piece is drawn in front of the piece that hangs from it
    (upper arm over forearm), so that hollow end would show at the joint. On a parts-sheet rig each upper limb piece is therefore
@@ -712,6 +715,9 @@ function endCut(rig, p) {
   let e = 0; for (const q of p.outline || []) e = Math.max(e, (q[0] - c.pivot[0]) * ux + (q[1] - c.pivot[1]) * uy); const k = e * 0.33;
   return [c.pivot[0] + ux * k, c.pivot[1] + uy * k, ux, uy];
 }
+/* Where a pelvis piece goes under its torso: centred under the torso's bottom, overlapping it by a little, so the two read as
+   one body. Returns the shift to apply to the pelvis. */
+function pelvisShift(t, pv) { const lap = Math.min(t.h, pv.h) * 0.12; return { dx: t.bot.cx - pv.top.cx, dy: t.y1 - lap - pv.y0 }; }
 /* Left and right x of a closed outline at height y. */
 function hullSpan(poly, y) { if (!poly || poly.length < 3) return null; let a = Infinity, b = -Infinity; for (let i = 0; i < poly.length; i++) { const p = poly[i], q = poly[(i + 1) % poly.length]; if ((p[1] - y) * (q[1] - y) > 0 || p[1] === q[1]) continue; const x = p[0] + (q[0] - p[0]) * (y - p[1]) / (q[1] - p[1]); a = Math.min(a, x); b = Math.max(b, x); } return a < b ? [a, b] : null; }
 /* Bring the pieces together: each piece's top joint moves onto its parent's socket. Four layers, torso in front. */
@@ -741,6 +747,6 @@ function assembleSheet(cls, type, name) {
   return { name: String(name || 'Sheet character').slice(0, 40), notes: `${SHEET[type].label} parts-sheet rig.`, sheet: true, sheetLayers: 3, sheetType: type, pieces: P.map(p => { const o = G([p.comp.x0, p.comp.y0], p.d); return { id: p.id, parent: p.parent, role: p.role, side: p.side, layer: p.layer, z: p.layer - p.depth * 0.001, pivot: G(p.pivot, Z), outline: p.comp.hull.map(q => G(q, p.d).map(Math.round)), tx: o[0], ty: o[1], tw: p.comp.w * s, th: p.comp.h * s, comp: p.comp, shapes: [] }; }) };
 }
 
-return { endCut, REST_Y, CHAR_H, FLOOR_Y, RANGE, ROLES, clamp, lerp, sgn, defaultRange, mul, apply, rotAbout, bbox, centroid, polyArea, path, drawShape, cleanShape, prepRig, rawRig, tiers, validateRig, sanitizeRig, rigSpec, solve, lowOf, finalize, compile, decompile, sampleTrack, poseAt, fullPose, retarget, bandFor, peaks, checkAnimation, template, matchTemplate, tweak, matchTweak, concat, TPL, directorPrompt, revisePrompt, designPrompt, scenePrompt, rigPrompt, checkPrompt, buildCharacter, CAST, SCENES, convexHull, duplicatePiece, mirrorPiece, targetOf, VIEWS, VIEW_KEYS, FACES, facingAt, sheetPrompts, movePiece, descendants, pieceEnds, attachPiece, assembleRig, snapTargets, removePiece, reparentPiece, renamePiece, scalePiece, addPiece, relayer, rigEditPrompt, applyRigOps, STYLES, SHEET, sheetSlots, sheetType, sheetPrompt, sheetLabelPrompt, classifySheet, assembleSheet, cleanScene, drawScene };
+return { pelvisShift, endCut, REST_Y, CHAR_H, FLOOR_Y, RANGE, ROLES, clamp, lerp, sgn, defaultRange, mul, apply, rotAbout, bbox, centroid, polyArea, path, drawShape, cleanShape, prepRig, rawRig, tiers, validateRig, sanitizeRig, rigSpec, solve, lowOf, finalize, compile, decompile, sampleTrack, poseAt, fullPose, retarget, bandFor, peaks, checkAnimation, template, matchTemplate, tweak, matchTweak, concat, TPL, directorPrompt, revisePrompt, designPrompt, scenePrompt, rigPrompt, checkPrompt, buildCharacter, CAST, SCENES, convexHull, duplicatePiece, mirrorPiece, targetOf, VIEWS, VIEW_KEYS, FACES, facingAt, sheetPrompts, movePiece, descendants, pieceEnds, attachPiece, assembleRig, snapTargets, removePiece, reparentPiece, renamePiece, scalePiece, addPiece, relayer, rigEditPrompt, applyRigOps, STYLES, SHEET, sheetSlots, sheetType, sheetPrompt, sheetLabelPrompt, classifySheet, assembleSheet, cleanScene, drawScene };
 })();
 if (typeof module !== 'undefined') module.exports = AS;

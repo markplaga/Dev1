@@ -55,6 +55,13 @@ for (const f of AS.VIEW_KEYS) for (const ty of ['simple', 'complex']) { const pr
   for (const [id, ch] of [['upper_arm_l', 'lower_arm_l'], ['lower_arm_r', 'hand_r'], ['upper_leg_l', 'lower_leg_l'], ['lower_leg_r', 'foot_r']]) { const c = AS.endCut(rig, P(id)), k = P(ch).pivot; ok(c && ((c[0] - k[0]) * c[2] + (c[1] - k[1]) * c[3]) > 0, 'cut past the joint: ' + id); }
   for (const id of ['torso', 'head', 'hand_l', 'foot_l']) ok(!AS.endCut(rig, P(id)), 'no cut: ' + id);
   ok(!AS.endCut(AS.buildCharacter(AS.CAST[5]), { role: 'shoulder', id: 'x' }), 'vector characters are not cut'); }
+// a heavy body cut at the waist: the piece under the torso is its pelvis, not a leg or a tail
+{ const o = { head: R(500, 20, 160, 200), torso: R(500, 240, 300, 250) }, pelvis = R(500, 510, 260, 110);
+  for (const [sd, sg] of [['l', -1], ['r', 1]]) { o['upper_arm_' + sd] = R(500 + sg * 240, 250, 60, 150); o['lower_arm_' + sd] = R(500 + sg * 250, 415, 52, 140); o['hand_' + sd] = R(500 + sg * 255, 570, 56, 120);
+    o['upper_leg_' + sd] = R(500 + sg * 70, 640, 110, 140); o['lower_leg_' + sd] = R(500 + sg * 70, 795, 80, 120); o['foot_' + sd] = R(500 + sg * 70, 930, 95, 50); }
+  const comps = Object.values(o).concat([pelvis]).sort(() => Math.random() - .5), det = AS.sheetType(comps.length), cls = AS.classifySheet(comps, det.type, det.tail);
+  ok(cls.map.pelvis === pelvis && !cls.map.tail && !cls.missing.length && !cls.extras.length, 'pelvis found ' + JSON.stringify(cls.missing)); for (const k in o) ok(cls.map[k] === o[k], 'pelvis sheet: slot ' + k);
+  const sh = AS.pelvisShift(o.torso, pelvis); ok(Math.abs(sh.dx) < 1 && pelvis.y0 + sh.dy < o.torso.y1, 'pelvis tucks under the torso'); }
 // one piece missing: still rigs
 const tr = sheet('complex', false); delete tr.foot_l; const cs = Object.values(tr), d2 = AS.sheetType(cs.length), c2 = AS.classifySheet(cs, d2.type, d2.tail); console.log('13 pieces ->', d2, 'missing', c2.missing, 'extras', c2.extras.length); AS.validateRig(AS.assembleSheet(c2, d2.type));
 console.log(AS.sheetPrompt('a brown bear in a red knitted scarf', 'complex', true));

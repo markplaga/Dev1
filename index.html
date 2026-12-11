@@ -786,7 +786,10 @@ function classifySheet(comps, type, tail) {
   const centre = comps.filter(c => c.x0 < mid && c.x1 > mid && Math.abs(c.cx - mid) < 0.12 * W).sort(byY);
   if (!centre.length) take('torso', comps.slice().sort((a, b) => b.area - a.area)[0]);
   else if (centre.length === 1) take('torso', centre[0]);
-  else { take('head', centre[0]); const rest = centre.slice(1), torso = rest.slice().sort((a, b) => b.area - a.area)[0]; take('torso', torso); if (T.centre.includes('neck')) take('neck', rest.filter(c => c !== torso && c.cy < torso.cy).pop()); }
+  else { take('head', centre[0]); const rest = centre.slice(1), torso = rest.slice().sort((a, b) => b.area - a.area)[0]; take('torso', torso);
+    /* image models often cut a heavy body at the waist: a piece in the centre column just under the torso is its pelvis */
+    take('pelvis', rest.filter(c => c !== torso && c.cy > torso.cy && c.w >= torso.w * 0.55 && Math.abs(c.cx - torso.cx) < torso.w * 0.2).sort(byY)[0]);
+    if (T.centre.includes('neck')) take('neck', rest.filter(c => c !== torso && c.cy < torso.cy).pop()); }
   const torso = map.torso, rest = () => comps.filter(c => !used.has(c)), far = c => Math.abs(c.cx - mid);
   if (tail) take('tail', rest().filter(c => c.cy < torso.y0 && !(c.x0 < mid && c.x1 > mid)).sort((a, b) => far(b) - far(a))[0]);
   for (const [sd, sign] of [['l', -1], ['r', 1]]) {
@@ -797,8 +800,8 @@ function classifySheet(comps, type, tail) {
     T.arm.forEach((s, i) => take(s + '_' + sd, arms[i])); T.leg.forEach((s, i) => take(s + '_' + sd, legs[i]));
   }
   /* a leftover piece only stands in for the tail when the count is exact; otherwise it is a stray (an extra hand, say) */
-  if (tail && !map.tail && comps.length === sheetSlots(type, tail).length) take('tail', rest().pop());
-  const exact = comps.length === sheetSlots(type, tail).length; return { map, extras: rest(), missing: sheetSlots(type, tail).filter(s => !map[s] && (s !== 'tail' || exact)) };
+  if (tail && !map.tail && comps.length === sheetSlots(type, tail).length + (map.pelvis ? 1 : 0)) take('tail', rest().pop());
+  const exact = comps.length === sheetSlots(type, tail).length + (map.pelvis ? 1 : 0); return { map, extras: rest(), missing: sheetSlots(type, tail).filter(s => !map[s] && (s !== 'tail' || exact)) };
 }
 /* Image models paint every limb piece with an open, hollow end. A limb piece is drawn in front of the piece that hangs from it
    (upper arm over forearm), so that hollow end would show at the joint. On a parts-sheet rig each upper limb piece is therefore
@@ -814,6 +817,9 @@ function endCut(rig, p) {
   let e = 0; for (const q of p.outline || []) e = Math.max(e, (q[0] - c.pivot[0]) * ux + (q[1] - c.pivot[1]) * uy); const k = e * 0.33;
   return [c.pivot[0] + ux * k, c.pivot[1] + uy * k, ux, uy];
 }
+/* Where a pelvis piece goes under its torso: centred under the torso's bottom, overlapping it by a little, so the two read as
+   one body. Returns the shift to apply to the pelvis. */
+function pelvisShift(t, pv) { const lap = Math.min(t.h, pv.h) * 0.12; return { dx: t.bot.cx - pv.top.cx, dy: t.y1 - lap - pv.y0 }; }
 /* Left and right x of a closed outline at height y. */
 function hullSpan(poly, y) { if (!poly || poly.length < 3) return null; let a = Infinity, b = -Infinity; for (let i = 0; i < poly.length; i++) { const p = poly[i], q = poly[(i + 1) % poly.length]; if ((p[1] - y) * (q[1] - y) > 0 || p[1] === q[1]) continue; const x = p[0] + (q[0] - p[0]) * (y - p[1]) / (q[1] - p[1]); a = Math.min(a, x); b = Math.max(b, x); } return a < b ? [a, b] : null; }
 /* Bring the pieces together: each piece's top joint moves onto its parent's socket. Four layers, torso in front. */
@@ -843,7 +849,7 @@ function assembleSheet(cls, type, name) {
   return { name: String(name || 'Sheet character').slice(0, 40), notes: `${SHEET[type].label} parts-sheet rig.`, sheet: true, sheetLayers: 3, sheetType: type, pieces: P.map(p => { const o = G([p.comp.x0, p.comp.y0], p.d); return { id: p.id, parent: p.parent, role: p.role, side: p.side, layer: p.layer, z: p.layer - p.depth * 0.001, pivot: G(p.pivot, Z), outline: p.comp.hull.map(q => G(q, p.d).map(Math.round)), tx: o[0], ty: o[1], tw: p.comp.w * s, th: p.comp.h * s, comp: p.comp, shapes: [] }; }) };
 }
 
-return { endCut, REST_Y, CHAR_H, FLOOR_Y, RANGE, ROLES, clamp, lerp, sgn, defaultRange, mul, apply, rotAbout, bbox, centroid, polyArea, path, drawShape, cleanShape, prepRig, rawRig, tiers, validateRig, sanitizeRig, rigSpec, solve, lowOf, finalize, compile, decompile, sampleTrack, poseAt, fullPose, retarget, bandFor, peaks, checkAnimation, template, matchTemplate, tweak, matchTweak, concat, TPL, directorPrompt, revisePrompt, designPrompt, scenePrompt, rigPrompt, checkPrompt, buildCharacter, CAST, SCENES, convexHull, duplicatePiece, mirrorPiece, targetOf, VIEWS, VIEW_KEYS, FACES, facingAt, sheetPrompts, movePiece, descendants, pieceEnds, attachPiece, assembleRig, snapTargets, removePiece, reparentPiece, renamePiece, scalePiece, addPiece, relayer, rigEditPrompt, applyRigOps, STYLES, SHEET, sheetSlots, sheetType, sheetPrompt, sheetLabelPrompt, classifySheet, assembleSheet, cleanScene, drawScene };
+return { pelvisShift, endCut, REST_Y, CHAR_H, FLOOR_Y, RANGE, ROLES, clamp, lerp, sgn, defaultRange, mul, apply, rotAbout, bbox, centroid, polyArea, path, drawShape, cleanShape, prepRig, rawRig, tiers, validateRig, sanitizeRig, rigSpec, solve, lowOf, finalize, compile, decompile, sampleTrack, poseAt, fullPose, retarget, bandFor, peaks, checkAnimation, template, matchTemplate, tweak, matchTweak, concat, TPL, directorPrompt, revisePrompt, designPrompt, scenePrompt, rigPrompt, checkPrompt, buildCharacter, CAST, SCENES, convexHull, duplicatePiece, mirrorPiece, targetOf, VIEWS, VIEW_KEYS, FACES, facingAt, sheetPrompts, movePiece, descendants, pieceEnds, attachPiece, assembleRig, snapTargets, removePiece, reparentPiece, renamePiece, scalePiece, addPiece, relayer, rigEditPrompt, applyRigOps, STYLES, SHEET, sheetSlots, sheetType, sheetPrompt, sheetLabelPrompt, classifySheet, assembleSheet, cleanScene, drawScene };
 })();
 if (typeof module !== 'undefined') module.exports = AS;
 
@@ -1025,7 +1031,10 @@ function cutout(img) {
   defringe(d, W, H, key, passes);
   /* despill: a sheet painted on green (or magenta) picks up tinted reflections on the pieces; pull that colour back to neutral */
   if (passes === 3) { const gk = key[1] - Math.max(key[0], key[2]) > 80, mk = Math.min(key[0], key[2]) - key[1] > 80;
-    if (gk || mk) for (let i = 0; i < d.length; i += 4) { if (!d[i + 3]) continue; const r = d[i], gg = d[i + 1], b = d[i + 2];
+    /* only within a few pixels of the background, where spill lands; a green or purple character keeps its own colour inside */
+    const near = new Uint8Array(n); for (let p = 0; p < n; p++) near[p] = d[p * 4 + 3] < 60 ? 1 : 0;
+    for (let it = 0; it < 4; it++) { const nx = near.slice(); for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) { const p = y * W + x; if (!near[p] && (near[p - 1] || near[p + 1] || near[p - W] || near[p + W])) nx[p] = 1; } near.set(nx); }
+    if (gk || mk) for (let i = 0; i < d.length; i += 4) { if (!d[i + 3] || !near[i / 4]) continue; const r = d[i], gg = d[i + 1], b = d[i + 2];
       if (gk) { const m = Math.max(r, b); if (gg > m) d[i + 1] = m + (gg - m) * 0.15; } else { const m = Math.min(r, b); if (m > gg) { const e = (m - gg) * 0.85; d[i] = r - e; d[i + 2] = b - e; } } } }
   g.putImageData(id, x0, y0);
   let bx0 = 1000, by0 = 1000, bx1 = 0, by1 = 0; for (let y = 0; y < H; y += 2) for (let x = 0; x < W; x += 2) if (d[(y * W + x) * 4 + 3] > 60) { bx0 = Math.min(bx0, x); bx1 = Math.max(bx1, x); by0 = Math.min(by0, y); by1 = Math.max(by1, y); }
@@ -1288,6 +1297,18 @@ function trimRim(p) {
   for (let y = from; y < H; y++) for (let x = 0; x < W; x++) { const i = y * W + x; if (a[i] && (y + k >= H || !a[i + k * W])) d[i * 4 + 3] = 0; }
   g.putImageData(im, 0, 0);
 }
+/* Join a pelvis piece onto the bottom of its torso, so the body is one piece as the rig expects. The torso is drawn over the
+   pelvis, so a belly that hangs over the pelvis stays in front. Returns a new piece measured like the others. */
+function joinPelvis(t, pv) {
+  const sh = AS.pelvisShift(t, pv), px0 = pv.x0 + sh.dx, py0 = pv.y0 + sh.dy, x0 = Math.floor(Math.min(t.x0, px0)), y0 = t.y0, x1 = Math.ceil(Math.max(t.x1, px0 + pv.w - 1)), y1 = Math.ceil(Math.max(t.y1, py0 + pv.h - 1));
+  const c = document.createElement('canvas'); c.width = x1 - x0 + 1; c.height = y1 - y0 + 1; const g = c.getContext('2d');
+  g.drawImage(pv.tex, Math.round(px0 - x0), Math.round(py0 - y0)); g.drawImage(t.tex, t.x0 - x0, 0);
+  const mv = (r, dx) => ({ x0: r.x0 + dx, x1: r.x1 + dx, w: r.w, cx: r.cx + dx }), w = c.width, h = c.height;
+  const at = f => { const y = y0 + h * f; return y <= t.y1 ? t : null; };
+  return { id: t.id, x0, y0, x1, y1, w, h, cx: (t.cx * t.area + (pv.cx + sh.dx) * pv.area) / (t.area + pv.area), cy: (t.cy * t.area + (pv.cy + sh.dy) * pv.area) / (t.area + pv.area), area: t.area + pv.area,
+    top: t.top, sh: t.sh, bot: mv(pv.bot, sh.dx), hp: at(0.9) ? t.hp : mv(pv.top, sh.dx), left: t.left, tex: c,
+    hull: AS.convexHull(t.hull.concat(pv.hull.map(q => [q[0] + sh.dx, q[1] + sh.dy]))) };
+}
 /* Separate a cut-out parts sheet into its pieces and measure each one. */
 function labelPieces(canvas) {
   const N = 1000, d = canvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, N, N).data, lab = new Int32Array(N * N), stack = new Int32Array(N * N), raw = [];
@@ -1410,7 +1431,8 @@ async function importSheet(file, opt) {
     const ch = S.sheetImport, det = ch === 'auto' ? AS.sheetType(n) : { type: ch, tail: n > AS.SHEET[ch].n, exact: n === AS.SHEET[ch].n || n === AS.SHEET[ch].n + 1 };
     let cls = AS.classifySheet(comps, det.type, det.tail), by = 'their position on the sheet';
     if (await getSample()) { try { const c2 = await aiLabels(cut.canvas, comps, det); if (c2) { cls = c2; by = 'Claude'; } } catch (e) { } }
-    if (det.tail && !det.exact && !cls.map.tail) det.tail = false; /* the extra pieces were strays, not a tail */
+    if (det.tail && !cls.map.tail && (!det.exact || cls.map.pelvis)) det.tail = false; /* the extra piece was a stray or a pelvis, not a tail */
+    if (cls.map.pelvis) { cls.map.torso = joinPelvis(cls.map.torso, cls.map.pelvis); delete cls.map.pelvis; }
     const want = AS.SHEET[det.type].n + (det.tail ? 1 : 0);
     step(2, 'done', `${AS.SHEET[det.type].label} rig${det.tail ? ' with a tail' : ''}; pieces named by ${by}` + (det.exact ? '' : `. ${n} pieces is not a standard count (6 or 14, plus 1 for a tail), so the closest type was used`) + (cls.missing.length ? `. Missing: ${cls.missing.join(', ')}` : '') + (cls.extras.length ? `. ${cls.extras.length} piece${cls.extras.length > 1 ? 's' : ''} left out` : ''));
     step(3, 'on'); const rig = AS.assembleSheet(cls, det.type, opt.name || S.sheet.desc || 'Sheet character');

@@ -174,7 +174,10 @@ function cutout(img) {
   defringe(d, W, H, key, passes);
   /* despill: a sheet painted on green (or magenta) picks up tinted reflections on the pieces; pull that colour back to neutral */
   if (passes === 3) { const gk = key[1] - Math.max(key[0], key[2]) > 80, mk = Math.min(key[0], key[2]) - key[1] > 80;
-    if (gk || mk) for (let i = 0; i < d.length; i += 4) { if (!d[i + 3]) continue; const r = d[i], gg = d[i + 1], b = d[i + 2];
+    /* only within a few pixels of the background, where spill lands; a green or purple character keeps its own colour inside */
+    const near = new Uint8Array(n); for (let p = 0; p < n; p++) near[p] = d[p * 4 + 3] < 60 ? 1 : 0;
+    for (let it = 0; it < 4; it++) { const nx = near.slice(); for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) { const p = y * W + x; if (!near[p] && (near[p - 1] || near[p + 1] || near[p - W] || near[p + W])) nx[p] = 1; } near.set(nx); }
+    if (gk || mk) for (let i = 0; i < d.length; i += 4) { if (!d[i + 3] || !near[i / 4]) continue; const r = d[i], gg = d[i + 1], b = d[i + 2];
       if (gk) { const m = Math.max(r, b); if (gg > m) d[i + 1] = m + (gg - m) * 0.15; } else { const m = Math.min(r, b); if (m > gg) { const e = (m - gg) * 0.85; d[i] = r - e; d[i + 2] = b - e; } } } }
   g.putImageData(id, x0, y0);
   let bx0 = 1000, by0 = 1000, bx1 = 0, by1 = 0; for (let y = 0; y < H; y += 2) for (let x = 0; x < W; x += 2) if (d[(y * W + x) * 4 + 3] > 60) { bx0 = Math.min(bx0, x); bx1 = Math.max(bx1, x); by0 = Math.min(by0, y); by1 = Math.max(by1, y); }
@@ -437,6 +440,18 @@ function trimRim(p) {
   for (let y = from; y < H; y++) for (let x = 0; x < W; x++) { const i = y * W + x; if (a[i] && (y + k >= H || !a[i + k * W])) d[i * 4 + 3] = 0; }
   g.putImageData(im, 0, 0);
 }
+/* Join a pelvis piece onto the bottom of its torso, so the body is one piece as the rig expects. The torso is drawn over the
+   pelvis, so a belly that hangs over the pelvis stays in front. Returns a new piece measured like the others. */
+function joinPelvis(t, pv) {
+  const sh = AS.pelvisShift(t, pv), px0 = pv.x0 + sh.dx, py0 = pv.y0 + sh.dy, x0 = Math.floor(Math.min(t.x0, px0)), y0 = t.y0, x1 = Math.ceil(Math.max(t.x1, px0 + pv.w - 1)), y1 = Math.ceil(Math.max(t.y1, py0 + pv.h - 1));
+  const c = document.createElement('canvas'); c.width = x1 - x0 + 1; c.height = y1 - y0 + 1; const g = c.getContext('2d');
+  g.drawImage(pv.tex, Math.round(px0 - x0), Math.round(py0 - y0)); g.drawImage(t.tex, t.x0 - x0, 0);
+  const mv = (r, dx) => ({ x0: r.x0 + dx, x1: r.x1 + dx, w: r.w, cx: r.cx + dx }), w = c.width, h = c.height;
+  const at = f => { const y = y0 + h * f; return y <= t.y1 ? t : null; };
+  return { id: t.id, x0, y0, x1, y1, w, h, cx: (t.cx * t.area + (pv.cx + sh.dx) * pv.area) / (t.area + pv.area), cy: (t.cy * t.area + (pv.cy + sh.dy) * pv.area) / (t.area + pv.area), area: t.area + pv.area,
+    top: t.top, sh: t.sh, bot: mv(pv.bot, sh.dx), hp: at(0.9) ? t.hp : mv(pv.top, sh.dx), left: t.left, tex: c,
+    hull: AS.convexHull(t.hull.concat(pv.hull.map(q => [q[0] + sh.dx, q[1] + sh.dy]))) };
+}
 /* Separate a cut-out parts sheet into its pieces and measure each one. */
 function labelPieces(canvas) {
   const N = 1000, d = canvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, N, N).data, lab = new Int32Array(N * N), stack = new Int32Array(N * N), raw = [];
@@ -559,7 +574,8 @@ async function importSheet(file, opt) {
     const ch = S.sheetImport, det = ch === 'auto' ? AS.sheetType(n) : { type: ch, tail: n > AS.SHEET[ch].n, exact: n === AS.SHEET[ch].n || n === AS.SHEET[ch].n + 1 };
     let cls = AS.classifySheet(comps, det.type, det.tail), by = 'their position on the sheet';
     if (await getSample()) { try { const c2 = await aiLabels(cut.canvas, comps, det); if (c2) { cls = c2; by = 'Claude'; } } catch (e) { } }
-    if (det.tail && !det.exact && !cls.map.tail) det.tail = false; /* the extra pieces were strays, not a tail */
+    if (det.tail && !cls.map.tail && (!det.exact || cls.map.pelvis)) det.tail = false; /* the extra piece was a stray or a pelvis, not a tail */
+    if (cls.map.pelvis) { cls.map.torso = joinPelvis(cls.map.torso, cls.map.pelvis); delete cls.map.pelvis; }
     const want = AS.SHEET[det.type].n + (det.tail ? 1 : 0);
     step(2, 'done', `${AS.SHEET[det.type].label} rig${det.tail ? ' with a tail' : ''}; pieces named by ${by}` + (det.exact ? '' : `. ${n} pieces is not a standard count (6 or 14, plus 1 for a tail), so the closest type was used`) + (cls.missing.length ? `. Missing: ${cls.missing.join(', ')}` : '') + (cls.extras.length ? `. ${cls.extras.length} piece${cls.extras.length > 1 ? 's' : ''} left out` : ''));
     step(3, 'on'); const rig = AS.assembleSheet(cls, det.type, opt.name || S.sheet.desc || 'Sheet character');
