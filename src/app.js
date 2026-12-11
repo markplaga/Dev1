@@ -1,6 +1,6 @@
 (() => {
 'use strict';
-const VERSION = '3.5.0', KEY = 'animation-studio.v1', D2R = Math.PI / 180;
+const VERSION = '3.6.0', KEY = 'animation-studio.v1', D2R = Math.PI / 180;
 const $ = id => document.getElementById(id);
 const el = (tag, props, ...kids) => { const e = document.createElement(tag); for (const k in props || {}) { const v = props[k]; if (v === null || v === undefined || v === false) continue; if (k === 'class') e.className = v; else if (k === 'text') e.textContent = v; else if (k.slice(0, 2) === 'on') e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? '' : v); } kids.flat().forEach(c => { if (c !== null && c !== undefined && c !== false) e.append(c); }); return e; };
 const FORMATS = { '16:9': 16 / 9, 'iPhone': 9 / 19.5, 'iPad': 4 / 3, 'Square': 1 };
@@ -508,6 +508,28 @@ async function spicyCall(endpoint, body, token) {
   let out; try { out = JSON.parse(done[1]); } catch (e) { throw { code: 'no_image', message: 'The result could not be read.' }; } return Array.isArray(out) ? out : [out];
 }
 async function spicyImage(im, token) { const url = im && (im.url || (im.path ? `${SPICY.base}/gradio_api/file=${im.path}` : '')); if (!url || typeof url !== 'string') throw { code: 'no_image', message: '' }; return await (await spicyFetch(url, /^data:/.test(url) || !token ? {} : { headers: { Authorization: 'Bearer ' + token } })).blob(); }
+/* How complete a painted sheet would rig, without keeping it: the number of pieces found and the parts still missing. */
+async function checkSheet(blob, type, tail) {
+  const url = URL.createObjectURL(blob); try { const img = await loadImg(url), cut = cutout(img), { comps } = labelPieces(cut.canvas), n = comps.length; if (n < 3) return { n, missing: 99 };
+    const ch = type || S.sheetImport, det = ch === 'auto' ? AS.sheetType(n) : { type: ch, tail: tail !== undefined ? tail : n > AS.SHEET[ch].n, exact: n === AS.SHEET[ch].n || n === AS.SHEET[ch].n + 1 }, cls = AS.classifySheet(comps, det.type, det.tail);
+    return { n, missing: cls.missing.filter(m => m !== 'tail' || cls.map.pelvis === undefined).length };
+  } finally { URL.revokeObjectURL(url); }
+}
+/* Paint a parts sheet until one rigs completely, up to SHEET_TRIES paintings (first, if given, is the first try). Spicy sometimes
+   paints pieces touching or the wrong view; a fresh seed usually fixes it. Returns the closest sheet. */
+const SHEET_TRIES = 6;
+async function paintBest(prompt, token, first, status, type, tail) {
+  let best = null, bestScore = Infinity, lastErr = null;
+  for (let k = 1; k <= SHEET_TRIES; k++) {
+    let blob = k === 1 && first ? first : null;
+    if (!blob) { status(`painting, try ${k} of ${SHEET_TRIES}`); try { blob = await spicyPaint(prompt, token); } catch (e) { lastErr = e; if (e && (e.code === 'blocked' || e.code === 'http_401' || e.code === 'http_403' || e.code === 'http_429')) break; continue; } }
+    if (!blob || !blob.size) continue; let r; try { r = await checkSheet(blob, type, tail); } catch (e) { r = { n: 0, missing: 99 }; }
+    const score = r.missing; if (score < bestScore) { best = blob; bestScore = score; }
+    status(score ? `try ${k} of ${SHEET_TRIES}: ${r.n} pieces, ${score} part${score > 1 ? 's' : ''} missing` + (k < SHEET_TRIES ? ', painting again' : '') : `try ${k} of ${SHEET_TRIES} rigs completely`);
+    if (!score) break;
+  }
+  if (!best) throw lastErr || { code: 'no_image', message: '' }; return best;
+}
 /* parts sheets always go to Spicy as a 9:16 portrait; backgrounds match the stage format */
 async function spicyPaint(prompt, token, width, height, seed) {
   const out = await spicyCall(SPICY.endpoint, Object.assign({ prompt, width: width || 768, height: height || 1344, seed: seed === undefined ? -1 : seed }, SPICY_COMMON), token);
@@ -528,27 +550,30 @@ function keepSheet(name, data, prompt) { if (typeof data === 'string' && /^data:
 function keepRef(kind, name, data, prompt) { if (typeof data === 'string' && /^data:image\//.test(data)) { S.refs.unshift({ id: aid(), name: String(name || kind).slice(0, 40), data, kind, prompt, t: new Date().toISOString() }); S.refs.length = Math.min(S.refs.length, 12); logIt(`Spicy returned the ${kind.toLowerCase()} "${S.refs[0].name}". The picture is kept in Reference material on the File tab.`); } }
 async function paintFourViews() {
   if (S.busy) return; const sh = S.sheet, base = (sh.desc.trim() || 'Character').slice(0, 30); sh.keyed = true; const prompts = AS.sheetPrompts(sh.desc, sh.type, sh.tail, sh.style, true); sh.prompt = prompts.join('\n\n'); prompts.forEach((p, i) => logPrompt(`sent to Spicy for the parts sheet "${base}-${AS.VIEWS[i][0]}"`, p));
-  S.busy = true; S.stepsFor = 'sheet'; S.steps = [{ t: 'Spicy is painting four parts sheets at 9:16 (this can take a few minutes)', state: 'on' }].concat(AS.VIEWS.map(v => ({ t: `${v[1]}: separate and rig as "${base}-${v[0]}"`, state: '' }))); render();
+  S.busy = true; S.stepsFor = 'sheet'; S.steps = [{ t: 'Spicy is painting four parts sheets at 9:16, then paints again any view that will not rig, up to 6 tries each (this can take several minutes)', state: 'on' }].concat(AS.VIEWS.map(v => ({ t: `${v[1]}: separate and rig as "${base}-${v[0]}"`, state: '' }))); render();
   let blobs;
   try { blobs = await spicyFour(prompts, hfToken()); if (!blobs || blobs.length !== 4 || blobs.some(b => !b || !b.size)) throw { code: 'no_image', message: 'Spicy did not return four pictures.' }; }
   catch (e) { S.steps[0].state = 'bad'; S.steps[0].extra = spicyExplain(e && e.code ? e : { code: 'error', message: (e && e.message) || String(e) }); S.busy = false; render(); return; }
-  S.steps[0].state = 'done'; let made = 0; const gid = uid();
+  S.steps[0].state = 'done'; render();
+  /* a view that does not rig completely is painted again, up to SHEET_TRIES times in all; the closest try is kept */
+  for (let i = 0; i < 4; i++) { S.steps[i + 1].state = 'on'; try { blobs[i] = await paintBest(prompts[i], hfToken(), blobs[i], x => { S.steps[i + 1].extra = x; render(); }, sh.type, sh.tail); } catch (e) { } S.steps[i + 1].state = ''; }
+  let made = 0; const gid = uid();
   for (let i = 3; i >= 0; i--) { try { keepSheet(`${base}-${AS.VIEWS[i][0]}`, await blobData(blobs[i]), prompts[i]); } catch (e) { } }
   for (let i = 0; i < 4; i++) {
-    S.steps[i + 1].state = 'on'; render(); const o = { sub: true, name: `${base}-${AS.VIEWS[i][0]}` };
+    S.steps[i + 1].state = 'on'; render(); const o = { sub: true, name: `${base}-${AS.VIEWS[i][0]}`, type: sh.type, tail: sh.tail };
     try { const n0 = S.profiles.length; await importSheet(blobs[i], o); if (S.profiles.length > n0) { const np = S.profiles[S.profiles.length - 1]; np.group = gid; np.view = AS.VIEWS[i][0]; } S.steps[i + 1].state = 'done'; S.steps[i + 1].extra = o.summary; made++; } catch (e) { S.steps[i + 1].state = 'bad'; S.steps[i + 1].extra = explain(e); }
   }
   S.busy = false; if (made) { S.act = { list: 'builtin', id: 'idle' }; useAnim(AS.template('idle')); } store(); resize(); render();
 }
 async function paintWithSpicy() {
   if (S.busy) return; const sh = S.sheet; sh.keyed = true; sh.prompt = AS.sheetPrompt(sh.desc, sh.type, sh.tail, sh.style, true); logPrompt(`sent to Spicy for the parts sheet "${sh.desc || 'Parts sheet'}"`, sh.prompt);
-  S.busy = true; S.stepsFor = 'sheet'; S.steps = [{ t: 'Spicy is painting the parts sheet at 9:16 (this can take a minute)', state: 'on' }]; render();
+  S.busy = true; S.stepsFor = 'sheet'; S.steps = [{ t: 'Spicy is painting the parts sheet at 9:16, and paints again if it will not rig, up to 6 tries (this can take a few minutes)', state: 'on' }]; render();
   let blob = null;
-  try { blob = await spicyPaint(sh.prompt, hfToken()); if (!blob || !blob.size) throw { code: 'no_image', message: '' }; if (sh.shot) URL.revokeObjectURL(sh.shot); sh.shot = URL.createObjectURL(blob);
+  try { blob = await paintBest(sh.prompt, hfToken(), null, x => { S.steps[0].extra = x; render(); }, sh.type, sh.tail); if (sh.shot) URL.revokeObjectURL(sh.shot); sh.shot = URL.createObjectURL(blob);
     /* keep every painted sheet until it is deleted; it is saved with the profile */
     keepSheet(sh.desc || 'Parts sheet', await blobData(blob), sh.prompt); }
   catch (e) { S.steps[0].state = 'bad'; S.steps[0].extra = spicyExplain(e && e.code ? e : { code: 'error', message: (e && e.message) || String(e) }); S.busy = false; render(); return; }
-  S.busy = false; await importSheet(blob);
+  S.busy = false; await importSheet(blob, { type: sh.type, tail: sh.tail });
 }
 const dataBlob = u => { const b = atob(u.slice(u.indexOf(',') + 1)), out = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) out[i] = b.charCodeAt(i); return new Blob([out], { type: (/^data:([^;]+)/.exec(u) || [])[1] || 'image/png' }); };
 /* Spicy sizes for each stage format, about one megapixel, sides in multiples of 16 */
@@ -571,7 +596,7 @@ async function importSheet(file, opt) {
     const { comps, dropped } = labelPieces(cut.canvas), n = comps.length;
     if (n < 3) throw { code: 'too_few_pieces', message: `Only ${n} separate piece${n === 1 ? ' was' : 's were'} found. Pieces must not touch each other, and the background must be transparent or one flat colour.` };
     step(1, 'done', `${n} pieces` + (dropped ? `, ${dropped} specks ignored` : '')); step(2, 'on');
-    const ch = S.sheetImport, det = ch === 'auto' ? AS.sheetType(n) : { type: ch, tail: n > AS.SHEET[ch].n, exact: n === AS.SHEET[ch].n || n === AS.SHEET[ch].n + 1 };
+    const ch = opt.type || S.sheetImport, det = ch === 'auto' ? AS.sheetType(n) : { type: ch, tail: opt.tail !== undefined ? opt.tail : n > AS.SHEET[ch].n, exact: n === AS.SHEET[ch].n || n === AS.SHEET[ch].n + 1 };
     let cls = AS.classifySheet(comps, det.type, det.tail), by = 'their position on the sheet';
     if (await getSample()) { try { const c2 = await aiLabels(cut.canvas, comps, det); if (c2) { cls = c2; by = 'Claude'; } } catch (e) { } }
     if (det.tail && !cls.map.tail && (!det.exact || cls.map.pelvis)) det.tail = false; /* the extra piece was a stray or a pelvis, not a tail */
